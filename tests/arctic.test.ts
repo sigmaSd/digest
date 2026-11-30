@@ -2,7 +2,8 @@
 // run (and its answers change every minute).
 
 import { expect, test } from "vite-plus/test";
-import { ArcticClient, type JsonRequest } from "../src/arctic.ts";
+import { ArcticClient } from "../src/arctic.ts";
+import type { JsonRequest } from "../src/http.ts";
 
 function fake(pages: Record<string, unknown[]>, calls: URL[]): JsonRequest {
   return (url) => {
@@ -63,7 +64,7 @@ test("requests: an empty answer with an error is retried", async () => {
       attempt += 1;
       if (attempt === 1) return Promise.resolve({ data: null, error: "Timeout. Maybe slow down a bit" });
       const after = Number(url.searchParams.get("after"));
-      return Promise.resolve({ data: after < 5 ? [{ id: "c1", created_utc: 5 }] : [] });
+      return Promise.resolve({ data: after < 5 ? [{ id: "c1", link_id: "t3_p1", created_utc: 5 }] : [] });
     },
   });
 
@@ -72,4 +73,29 @@ test("requests: an empty answer with an error is retried", async () => {
 
   expect(pages).toHaveLength(1);
   expect(calls).toHaveLength(3);
+});
+
+test("comments: Reddit's t3_/t1_ prefixes become plain ids, and a top-level comment has no parent", async () => {
+  const client = new ArcticClient({
+    gapMs: 0,
+    retryMs: 0,
+    request: (url) =>
+      Promise.resolve({
+        data:
+          url.searchParams.get("after") === "0"
+            ? [
+                { id: "c1", link_id: "t3_p1", parent_id: "t3_p1", body: "top", created_utc: 5, score: 2 },
+                { id: "c2", link_id: "t3_p1", parent_id: "t1_c1", body: "reply", created_utc: 6, score: 1 },
+              ]
+            : [],
+      }),
+  });
+
+  const comments = [];
+  for await (const page of client.comments({ after: 0, before: 10 })) comments.push(...page);
+
+  expect(comments.map(({ id, post_id, parent_id }) => ({ id, post_id, parent_id }))).toEqual([
+    { id: "c1", post_id: "p1", parent_id: null },
+    { id: "c2", post_id: "p1", parent_id: "c1" },
+  ]);
 });

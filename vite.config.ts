@@ -21,7 +21,7 @@ export default defineConfig({
     include: ["tests/*.test.ts"],
   },
   pack: {
-    entry: { locallamatop: "app/main.ts" },
+    entry: { digest: "app/main.ts" },
     outDir: "dist/app",
     format: "esm",
     platform: "node",

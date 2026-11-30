@@ -1,25 +1,35 @@
-// Entry point: `node app/main.ts` (or `pnpm start`).
+// Entry point: `node app/main.ts` (or `pnpm start`). Syncs every source into one archive, one after the
+// other; a source that fails is reported and the others still run.
 //
-//   --days 7             first run: how far back to backfill
+//   --source hn          only this source (repeatable): localllama, hn
+//   --days 7             first run of a source: how far back to backfill
 //   --refresh-hours 36   every run: re-read recent history so scores settle (0 disables)
-//   --db data/reddit.db  where the archive lives
+//   --db data/digest.db  where the archive lives
 //   --quiet              only the final report
 //   --help
 //
-// The first run takes a few minutes (a week is ~650 posts and ~18k comments, ~200 requests); later
-// runs read the new items plus the last 36 h, so they take a minute or two.
+// A first week takes a few minutes per source (r/LocalLLaMA ~650 posts and ~18k comments; Hacker News
+// ~5,500 stories and ~70k comments); later runs read the new items plus the last 36 h.
 
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ArcticClient } from "../src/arctic.ts";
 import { openDb, totals } from "../src/db.ts";
+import { HnClient } from "../src/hn.ts";
+import type { Source } from "../src/source.ts";
 import { sync } from "../src/sync.ts";
 
+const SOURCES: Record<string, (log: (line: string) => void) => Source> = {
+  localllama: (log) => new ArcticClient({ log }),
+  hn: (log) => new HnClient({ log }),
+};
+
 const defaults = {
+  sources: [] as string[],
   days: 7,
   refreshHours: 36,
-  db: fileURLToPath(new URL("../data/reddit.db", import.meta.url)),
+  db: fileURLToPath(new URL("../data/digest.db", import.meta.url)),
   quiet: false,
 };
 
@@ -29,30 +39,36 @@ const db = openDb(options.db);
 const log = (line: string) => {
   if (!options.quiet) console.error(line);
 };
-const report = await sync({
-  db,
-  source: new ArcticClient({ log }),
-  days: options.days,
-  refreshHours: options.refreshHours,
-  log,
-});
-const stored = totals(db);
 
 const number = new Intl.NumberFormat("en");
-console.log(`r/LocalLLaMA → ${options.db}`);
-console.log(
-  `  posts     ${number.format(report.postsNew)} new, ${number.format(report.postsSeen)} read` +
-    (report.postsFilled > 0 ? `, ${number.format(report.postsFilled)} backfilled` : "") +
-    `  (${number.format(stored.posts)} stored)`,
-);
-console.log(
-  `  comments  ${number.format(report.commentsNew)} new, ${number.format(report.commentsSeen)} read` +
-    `  (${number.format(stored.comments)} stored)`,
-);
-console.log(`  took      ${formatDuration(report.seconds)}`);
+let failed = false;
+console.log(`archive → ${options.db}`);
+for (const name of options.sources.length > 0 ? options.sources : Object.keys(SOURCES)) {
+  const source = SOURCES[name]!(log);
+  try {
+    const report = await sync({ db, source, days: options.days, refreshHours: options.refreshHours, log });
+    const stored = totals(db, source.name);
+    console.log(source.label);
+    console.log(
+      `  posts     ${number.format(report.postsNew)} new, ${number.format(report.postsSeen)} read` +
+        (report.postsFilled > 0 ? `, ${number.format(report.postsFilled)} backfilled` : "") +
+        `  (${number.format(stored.posts)} stored)`,
+    );
+    console.log(
+      `  comments  ${number.format(report.commentsNew)} new, ${number.format(report.commentsSeen)} read` +
+        `  (${number.format(stored.comments)} stored)`,
+    );
+    console.log(`  took      ${formatDuration(report.seconds)}`);
+  } catch (error) {
+    // What was committed stays (the watermarks moved with it); the next run resumes from there.
+    failed = true;
+    console.log(`${source.label}\n  failed: ${(error as Error).message}`);
+  }
+}
+if (failed) process.exitCode = 1;
 
 function parseArgs(argv: string[]): typeof defaults {
-  const parsed = { ...defaults };
+  const parsed = { ...defaults, sources: [] as string[] };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!;
     if (arg === "--quiet") {
@@ -64,11 +80,14 @@ function parseArgs(argv: string[]): typeof defaults {
       process.exit(0);
     }
     const [flag, inline] = arg.split("=", 2);
-    if (flag === "--days" || flag === "--refresh-hours" || flag === "--db") {
+    if (flag === "--days" || flag === "--refresh-hours" || flag === "--db" || flag === "--source") {
       const value = inline ?? argv[++index];
       if (value === undefined) fail(`missing value for ${flag}`);
       if (flag === "--db") parsed.db = value;
-      else {
+      else if (flag === "--source") {
+        if (!(value in SOURCES)) fail(`unknown source "${value}" (${Object.keys(SOURCES).join(", ")})`);
+        if (!parsed.sources.includes(value)) parsed.sources.push(value);
+      } else {
         const n = Number(value);
         if (!Number.isFinite(n) || n < 0) fail(`${flag} expects a number, got "${value}"`);
         if (flag === "--days") parsed.days = Math.max(1, n);
@@ -82,7 +101,10 @@ function parseArgs(argv: string[]): typeof defaults {
 }
 
 function printHelp(): void {
-  console.log(`usage: node app/main.ts [--days 7] [--refresh-hours 36] [--db data/reddit.db] [--quiet]`);
+  console.log(
+    `usage: node app/main.ts [--source ${Object.keys(SOURCES).join("|")}]… [--days 7] [--refresh-hours 36]\n` +
+      `                        [--db data/digest.db] [--quiet]`,
+  );
 }
 
 function fail(message: string): never {

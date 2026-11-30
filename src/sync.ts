@@ -1,8 +1,8 @@
-// One sync: read what is new since the watermarks, plus the last `refreshHours` again so scores settle
-// (Arctic Shift archives a post or comment at score 1 and updates it over ~36 h), then fetch any post a
-// comment points at that the window missed.
+// One sync of one source: read what is new since its watermarks, plus the last `refreshHours` again so
+// scores settle (Arctic Shift archives at score 1 and fills in the real score over ~36 h; HN points keep
+// moving for about a day), then fetch any post a comment points at that the window missed.
 
-import type { Source } from "./arctic.ts";
+import type { Source } from "./source.ts";
 import { getMeta, missingPostIds, setMeta, upsertComments, upsertPosts, type Db } from "./db.ts";
 
 /** Re-read a little before the watermark, so items landing at the seam are not missed. */
@@ -38,8 +38,8 @@ export async function sync(options: SyncOptions): Promise<Report> {
   const log = options.log ?? (() => {});
   const started = Date.now();
 
-  const postFrom = startFrom(getMeta(db, "posts_through"), now - days * 86400, now - refresh);
-  const commentFrom = startFrom(getMeta(db, "comments_through"), now - days * 86400, now - refresh);
+  const postFrom = startFrom(getMeta(db, `${source.name}:posts_through`), now - days * 86400, now - refresh);
+  const commentFrom = startFrom(getMeta(db, `${source.name}:comments_through`), now - days * 86400, now - refresh);
 
   let postsSeen = 0;
   let postsNew = 0;
@@ -47,9 +47,9 @@ export async function sync(options: SyncOptions): Promise<Report> {
   for await (const page of source.posts({ after: postFrom, before: now })) {
     if (page.length === 0) continue;
     postsSeen += page.length;
-    postsNew += upsertPosts(db, page, now);
-    bump(db, "posts_through", page[page.length - 1]!.created_utc);
-    if (++pages % 10 === 0) log(`posts: ${postsSeen} read, ${postsNew} new`);
+    postsNew += upsertPosts(db, source.name, page, now);
+    bump(db, `${source.name}:posts_through`, page[page.length - 1]!.created_utc);
+    if (++pages % 10 === 0) log(`${source.label} posts: ${postsSeen} read, ${postsNew} new`);
   }
 
   let commentsSeen = 0;
@@ -58,17 +58,18 @@ export async function sync(options: SyncOptions): Promise<Report> {
   for await (const page of source.comments({ after: commentFrom, before: now })) {
     if (page.length === 0) continue;
     commentsSeen += page.length;
-    commentsNew += upsertComments(db, page, now);
-    bump(db, "comments_through", page[page.length - 1]!.created_utc);
-    if (++pages % 10 === 0) log(`comments: ${commentsSeen} read, ${commentsNew} new`);
+    commentsNew += upsertComments(db, source.name, page, now);
+    bump(db, `${source.name}:comments_through`, page[page.length - 1]!.created_utc);
+    if (++pages % 10 === 0) log(`${source.label} comments: ${commentsSeen} read, ${commentsNew} new`);
   }
 
   // A comment on a thread older than the backfill: the post itself would be missing from every report.
-  const missing = missingPostIds(db);
+  // Only this run's comments: one whose post never turns up (a dead HN story) is asked about once.
+  const missing = missingPostIds(db, source.name, commentFrom);
   let postsFilled = 0;
   if (missing.length > 0) {
-    log(`comments point at ${missing.length} posts outside the window; fetching them`);
-    postsFilled = upsertPosts(db, await source.postsByIds(missing), now);
+    log(`${source.label}: comments point at ${missing.length} posts outside the window; fetching them`);
+    postsFilled = upsertPosts(db, source.name, await source.postsByIds(missing), now);
   }
 
   return {

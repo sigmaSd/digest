@@ -1,8 +1,8 @@
 {
-  "name": "locallamatop",
+  "name": "digest",
   "version": "0.1.0",
   "private": true,
-  "description": "Archive r/LocalLLaMA posts and comments to SQLite: a week back on the first run, then only what is new.",
+  "description": "A daily digest of Hacker News and r/LocalLLaMA, from a local SQLite archive of both.",
   "license": "GPL-3.0-or-later",
   "author": "sigma",
   "type": "module",
