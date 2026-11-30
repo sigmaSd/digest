@@ -1,0 +1,22 @@
+{
+  "name": "locallamatop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Archive r/LocalLLaMA posts and comments to SQLite: a week back on the first run, then only what is new.",
+  "license": "GPL-3.0-or-later",
+  "author": "sigma",
+  "type": "module",
+  "scripts": {
+    "start": "node app/main.ts",
+    "sync": "node app/main.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.11"
+  },
+  "packageManager": "pnpm@12.23.0"
+}

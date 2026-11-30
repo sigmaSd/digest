@@ -1,0 +1,92 @@
+// One sync: read what is new since the watermarks, plus the last `refreshHours` again so scores settle
+// (Arctic Shift archives a post or comment at score 1 and updates it over ~36 h), then fetch any post a
+// comment points at that the window missed.
+
+import type { Source } from "./arctic.ts";
+import { getMeta, missingPostIds, setMeta, upsertComments, upsertPosts, type Db } from "./db.ts";
+
+/** Re-read a little before the watermark, so items landing at the seam are not missed. */
+const OVERLAP = 3600;
+const DEFAULT_DAYS = 7;
+const DEFAULT_REFRESH_HOURS = 36;
+
+export type SyncOptions = {
+  db: Db;
+  source: Source;
+  /** First run: how far back to go. */
+  days?: number;
+  /** Every run: re-read this much recent history for score updates (0 disables). */
+  refreshHours?: number;
+  now?: number;
+  log?: (line: string) => void;
+};
+
+export type Report = {
+  postsNew: number;
+  postsSeen: number;
+  commentsNew: number;
+  commentsSeen: number;
+  postsFilled: number;
+  seconds: number;
+};
+
+export async function sync(options: SyncOptions): Promise<Report> {
+  const { db, source } = options;
+  const now = options.now ?? Math.floor(Date.now() / 1000);
+  const days = Math.max(1, options.days ?? DEFAULT_DAYS);
+  const refresh = Math.max(0, options.refreshHours ?? DEFAULT_REFRESH_HOURS) * 3600;
+  const log = options.log ?? (() => {});
+  const started = Date.now();
+
+  const postFrom = startFrom(getMeta(db, "posts_through"), now - days * 86400, now - refresh);
+  const commentFrom = startFrom(getMeta(db, "comments_through"), now - days * 86400, now - refresh);
+
+  let postsSeen = 0;
+  let postsNew = 0;
+  let pages = 0;
+  for await (const page of source.posts({ after: postFrom, before: now })) {
+    if (page.length === 0) continue;
+    postsSeen += page.length;
+    postsNew += upsertPosts(db, page, now);
+    bump(db, "posts_through", page[page.length - 1]!.created_utc);
+    if (++pages % 10 === 0) log(`posts: ${postsSeen} read, ${postsNew} new`);
+  }
+
+  let commentsSeen = 0;
+  let commentsNew = 0;
+  pages = 0;
+  for await (const page of source.comments({ after: commentFrom, before: now })) {
+    if (page.length === 0) continue;
+    commentsSeen += page.length;
+    commentsNew += upsertComments(db, page, now);
+    bump(db, "comments_through", page[page.length - 1]!.created_utc);
+    if (++pages % 10 === 0) log(`comments: ${commentsSeen} read, ${commentsNew} new`);
+  }
+
+  // A comment on a thread older than the backfill: the post itself would be missing from every report.
+  const missing = missingPostIds(db);
+  let postsFilled = 0;
+  if (missing.length > 0) {
+    log(`comments point at ${missing.length} posts outside the window; fetching them`);
+    postsFilled = upsertPosts(db, await source.postsByIds(missing), now);
+  }
+
+  return {
+    postsNew,
+    postsSeen,
+    commentsNew,
+    commentsSeen,
+    postsFilled,
+    seconds: (Date.now() - started) / 1000,
+  };
+}
+
+/** First run: `fallback` back. Later: from the watermark (minus the overlap), or the refresh window. */
+function startFrom(mark: string | null, fallback: number, refreshStart: number): number {
+  const watermark = Number(mark ?? 0);
+  return watermark > 0 ? Math.min(watermark - OVERLAP, refreshStart) : fallback;
+}
+
+function bump(db: Db, key: string, value: number): void {
+  if (value > Number(getMeta(db, key) ?? 0)) setMeta(db, key, String(value));
+}
