@@ -375,9 +375,19 @@ h1 { font-size: 1.1rem; margin: 0; letter-spacing: -.01em; }
 .tab { text-decoration: none; font-size: .88rem; padding: .25rem .8rem; border-radius: 999px; color: var(--muted); }
 .tab[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .source { padding: 1.25rem 0 1rem; scroll-margin-top: 4rem; }
-main { transition: opacity .16s ease; }
+main { transition: opacity .16s ease; view-transition-name: day; }
 main.leaving { opacity: .4; }
 main.entering { opacity: 0; transition: none; }
+/* Switching days (goTo): the day's content slides a little, the way you went; nothing else moves. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-old(day) { animation: .17s ease-in both day-out-start; }
+::view-transition-new(day) { animation: .19s ease-out both day-in-end; }
+:root[data-going="earlier"]::view-transition-old(day) { animation-name: day-out-end; }
+:root[data-going="earlier"]::view-transition-new(day) { animation-name: day-in-start; }
+@keyframes day-out-start { to { opacity: 0; transform: translateX(-24px); } }
+@keyframes day-out-end { to { opacity: 0; transform: translateX(24px); } }
+@keyframes day-in-end { from { opacity: 0; transform: translateX(24px); } }
+@keyframes day-in-start { from { opacity: 0; transform: translateX(-24px); } }
 .stats { margin: 0 0 .6rem; font-size: .8rem; color: var(--muted); }
 .partial { margin: 1.1rem 0 0; padding: .55rem .8rem; font-size: .88rem; border: 1px dashed var(--accent);
   border-radius: 10px; background: var(--accent-soft); }
@@ -503,7 +513,10 @@ document.addEventListener("keydown", (event) => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (event.target.closest("input, textarea, select, [contenteditable], acp-chat")) return;
   if (event.key === "Escape") { openCalendar(false); return; }
-  const day = event.key === "ArrowLeft" ? steps.prev : event.key === "ArrowRight" ? steps.next : null;
+  // from the day on its way, if one is (keys pressed faster than a slide), else the day shown
+  const from = heading || date;
+  const day = event.key === "ArrowLeft" ? days.filter((d) => d < from).at(-1) :
+    event.key === "ArrowRight" ? days.find((d) => d > from) : null;
   if (day) goTo(day, true);
 });
 
@@ -759,40 +772,60 @@ document.addEventListener("click", (event) => {
 // follows, so Back and Forward work. Opened from disk (no fetch there), a day is a page load as before.
 const served = location.protocol === "http:" || location.protocol === "https:";
 let going = 0;
+let heading = null; // the day asked for, until it's shown
+// The slide (a view transition) where the browser has them and motion isn't reduced; else a plain fade.
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 async function goTo(day, push) {
   if (!served) { location.href = dayUrl(day); return; }
   const url = new URL("../" + day + "/index.html", location.href);
   const mine = ++going;
+  heading = day;
   const main = document.querySelector("main");
-  main.classList.add("leaving");
+  // dimmed only if the other day is slow to come (locally it's there before anyone would see it)
+  const dim = setTimeout(() => main.classList.add("leaving"), 120);
   openCalendar(false);
   let page = null;
   try {
     const response = await fetch(url);
     if (response.ok) page = new DOMParser().parseFromString(await response.text(), "text/html");
   } catch {}
+  clearTimeout(dim);
   if (mine !== going) return; // another day was asked for meanwhile
   const next = page && page.querySelector("main");
   if (!next) { location.href = url.href + "#" + current; return; }
-  date = page.documentElement.dataset.date;
-  document.documentElement.dataset.date = date;
-  document.title = page.title;
-  pick.textContent = page.querySelector(".pick").textContent;
-  document.querySelector(".tabs").innerHTML = page.querySelector(".tabs").innerHTML;
-  document.querySelector(".ask-day").dataset.context = page.querySelector(".ask-day").dataset.context;
-  next.classList.add("entering");
-  main.replaceWith(next);
-  setTimeout(() => next.classList.remove("entering"), 20);
-  sources = [...document.querySelectorAll(".source")];
-  tabs = [...document.querySelectorAll(".tab")];
-  if (!days.includes(date)) { days.push(date); days.sort(); }
-  findSteps();
-  show(current, false);
-  showRemake();
-  if (chat) for (const button of document.querySelectorAll(".ask")) button.hidden = false;
-  if (push) history.pushState(null, "", url.pathname + "#" + current);
-  else history.replaceState(null, "", url.pathname + "#" + current);
-  scrollTo(0, 0);
+  const earlier = page.documentElement.dataset.date < date;
+  const swap = () => {
+    if (mine === going) heading = null;
+    date = page.documentElement.dataset.date;
+    document.documentElement.dataset.date = date;
+    document.title = page.title;
+    pick.textContent = page.querySelector(".pick").textContent;
+    document.querySelector(".tabs").innerHTML = page.querySelector(".tabs").innerHTML;
+    document.querySelector(".ask-day").dataset.context = page.querySelector(".ask-day").dataset.context;
+    main.replaceWith(next);
+    sources = [...document.querySelectorAll(".source")];
+    tabs = [...document.querySelectorAll(".tab")];
+    if (!days.includes(date)) { days.push(date); days.sort(); }
+    findSteps();
+    show(current, false);
+    showRemake();
+    if (chat) for (const button of document.querySelectorAll(".ask")) button.hidden = false;
+    if (push) history.pushState(null, "", url.pathname + "#" + current);
+    else history.replaceState(null, "", url.pathname + "#" + current);
+    scrollTo(0, 0);
+  };
+  main.classList.remove("leaving");
+  if (document.startViewTransition && !calm.matches) {
+    document.documentElement.dataset.going = earlier ? "earlier" : "later";
+    const transition = document.startViewTransition(swap);
+    transition.finished.finally(() => {
+      if (mine === going) delete document.documentElement.dataset.going;
+    });
+  } else {
+    next.classList.add("entering");
+    swap();
+    setTimeout(() => next.classList.remove("entering"), 20);
+  }
 }
 // links to a day (the arrows, the calendar, "open it"): in place; a click with a modifier still opens a tab
 document.addEventListener("click", (event) => {
