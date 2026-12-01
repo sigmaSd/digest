@@ -94,6 +94,12 @@ per browser: it carries a token that sets a cookie, and after that http://127.0.
 server answers only on 127.0.0.1, only to that browser, and only to its own pages
 ([src/site.ts](src/site.ts)). Opened from disk, the pages have no chat.
 
+Every chat is saved as it goes, in `data/chats/` (one file each, readable by you only), so a reload, a
+new chat or a restart loses nothing. **History** in the panel lists them, latest first: open one to
+read it and go on with it, or delete it. The Chat button reopens that day's last chat. A chat opened
+again after a restart is resumed by its agent, which remembers all of it (Claude and Codex both
+checked); if the agent can't, a new one gets the chat so far as text.
+
 **In the terminal**: `pnpm chat -- --agent codex --date 2026-11-30` (or `--ref hn/50646108` to start
 about one thread; "copy ref" next to each thread on the page).
 

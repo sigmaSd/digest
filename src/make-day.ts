@@ -84,7 +84,8 @@ export async function makeDay(options: MakeOptions): Promise<Made> {
   mkdirSync(work, { recursive: true });
   const template = readFileSync(join(options.root, "prompts/digest.md"), "utf8");
   const now = options.now ?? Math.floor(Date.now() / 1000);
-  const partial = day.to > now;
+  // When the summaries were written: now, or (rendering again) when they were saved.
+  const written: number[] = [];
   const names = options.sources?.length ? options.sources : Object.keys(SOURCES);
   const prompts: string[] = [];
 
@@ -150,7 +151,12 @@ export async function makeDay(options: MakeOptions): Promise<Made> {
       let summary: Summary;
       if (options.renderOnly) {
         if (!existsSync(summaryFile)) throw new Error(`no ${name}.json in ${folder}`);
-        const saved = JSON.parse(readFileSync(summaryFile, "utf8")) as { agent?: string; summary?: Summary };
+        const saved = JSON.parse(readFileSync(summaryFile, "utf8")) as {
+          agent?: string;
+          created?: number;
+          summary?: Summary;
+        };
+        if (typeof saved.created === "number") written.push(saved.created);
         summary = parseSummary(JSON.stringify(saved.summary ?? saved));
         page.agent = saved.agent ?? "an agent run by hand";
       } else if (threads.length === 0) {
@@ -195,9 +201,12 @@ export async function makeDay(options: MakeOptions): Promise<Made> {
   if (options.prepareOnly) return { file: null, prompts, pages };
   const file = join(folder, "index.html");
   const marker = join(folder, "partial.json");
-  if (partial) writeFileSync(marker, `${JSON.stringify({ asOf: now })}\n`);
+  // A page rendered again keeps its time: a day made "so far" covers up to when it was made, not now.
+  const generated = written.length > 0 ? Math.max(...written) : now;
+  const partial = day.to > generated;
+  if (partial) writeFileSync(marker, `${JSON.stringify({ asOf: generated })}\n`);
   else rmSync(marker, { force: true });
-  writeFileSync(file, renderPage({ date: day.date, generated: now, sources: pages, partial }));
+  writeFileSync(file, renderPage({ date: day.date, generated, sources: pages, partial }));
   writeDayIndex(options.out);
   return { file, prompts, pages };
 }

@@ -1,7 +1,7 @@
 // `node app/serve.ts` (or `pnpm serve`): the digest in your browser, with the chat. A local server on
 // 127.0.0.1 that serves the day pages (data/digests) and the chat's routes; each page then shows a "Chat"
 // button and an "Ask" on each card, answered by Claude, Codex or opencode through acp-chat, with the same
-// three read-only archive tools as the terminal chat. The calendar also offers the days the archive has
+// three read-only archive tools as the terminal chat, and saved as they go (data/chats). The calendar also offers the days the archive has
 // but no digest yet: "Make" runs the digest for that day here, its progress shown on the page; today can be
 // made so far (synced first, then marked partial on its page). Who may use it: src/site.ts.
 //
@@ -66,6 +66,8 @@ const chat = chatServer({
   agents: [claude({ root }), codex({ root }), opencode({ root })],
   cwd: work,
   setup: chatSetup(root, options.db),
+  // every chat saved as it goes, to reopen and go on with (the History in the panel)
+  store: `${root}data/chats`,
 });
 
 // Making missing days: the archive (read here for which days it has, and by each job), two days at a time.

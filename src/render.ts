@@ -612,6 +612,10 @@ if (location.protocol === "http:" || location.protocol === "https:") {
       chat = document.createElement("acp-chat");
       chat.setAttribute("endpoint", "/chat/");
       chat.cite = cite;
+      // what the chat shown is about, in the panel's header (it changes when one is opened from History)
+      chat.addEventListener("about", (event) => {
+        panel.querySelector(".chat-about").textContent = event.detail ? event.detail.label : "";
+      });
       panel.append(chat);
       for (const button of document.querySelectorAll(".ask, .ask-day")) button.hidden = false;
     })
@@ -622,19 +626,21 @@ document.addEventListener("click", (event) => {
   const ask = event.target.closest(".ask");
   if (ask) {
     openChat(true);
-    panel.querySelector(".chat-about").textContent = ask.dataset.title;
-    chat.start(ask.dataset.context, "What is this about, and what did the comments make of it?");
+    chat.start(ask.dataset.context, "What is this about, and what did the comments make of it?",
+      { key: date + " " + ask.dataset.title, label: ask.dataset.title });
     return;
   }
   const day = event.target.closest(".ask-day");
   if (day) {
     if (!panel.hidden) { openChat(false); return; }
     openChat(true);
+    // this day's last chat, saved; else a new one
     if (chat.empty) {
-      panel.querySelector(".chat-about").textContent = "The whole day";
-      chat.start(day.dataset.context);
-    }
-    chat.focus();
+      chat.reopen(date).then((found) => {
+        if (!found) chat.start(day.dataset.context, undefined, { key: date, label: "The whole day, " + longDay(date) });
+        chat.focus();
+      });
+    } else chat.focus();
     return;
   }
   if (event.target.closest(".chat-close")) openChat(false);
