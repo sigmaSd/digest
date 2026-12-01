@@ -214,4 +214,22 @@ test("page: facts come from the archive, citations link, unknown refs show, text
   expect(html).toContain('class="cite bad"');
   expect(html).toContain("Not in the digest: 1 posts");
   expect(html).toContain("post 2");
+
+  // moving between days and the chat: the list of days, and Ask buttons the script shows only when served
+  expect(html).toContain('<html lang="en" data-date="2026-11-30">');
+  expect(html).toContain('<script src="../days.js"></script>');
+  expect(html).toContain(
+    '<button class="ask" type="button" data-context="They&#39;re asking about this item of the Hacker News digest for 2026-11-30: &quot;It&quot;.\nThe digest said: People **agree** [hn/1/11] &lt;script&gt; [hn/7].\nIts threads: hn/1." data-title="It" hidden>Ask</button>',
+  );
+  expect(html).toMatch(
+    /<button class="ask-day" type="button" data-context="They&#39;re reading the digest for 2026-11-30 \(Monday 30 November\): Hacker News\.\n\nHacker News highlights:\n- Big news/,
+  );
+  expect(html).not.toContain('class="partial"');
+  const partial = renderPage({
+    date: day.date,
+    generated: day.from + 16 * 3600 + 20 * 60,
+    sources: [source],
+    partial: true,
+  });
+  expect(partial).toContain('<p class="partial">So far: this digest covers Monday 30 November up to 16:20');
 });

@@ -1,0 +1,204 @@
+// The local server's rules (only this machine, only the browser that opened the token address, only the
+// page's own posts) and what it serves: the latest day, a day's page, the list of days, the chat's routes.
+// Pages are written to a throwaway folder, never data/.
+
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, expect, test } from "vite-plus/test";
+import { daysScript, fullDays, landingPage, listDays, writeDayIndex } from "../src/days.ts";
+import { site } from "../src/site.ts";
+
+const folder = join(
+  new URL("..", import.meta.url).pathname,
+  `node_modules/.cache/digest-tests/site-${process.env.VITEST_POOL_ID ?? "0"}`,
+);
+rmSync(folder, { recursive: true, force: true });
+for (const day of ["2026-11-29", "2026-11-30"]) {
+  mkdirSync(join(folder, day), { recursive: true });
+  writeFileSync(join(folder, day, "index.html"), `<p>page ${day}</p>`);
+}
+mkdirSync(join(folder, "2026-11-28")); // started, never finished: no page
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+const token = "0123456789abcdef0123456789abcdef";
+const chatCalls: string[] = [];
+const handle = site({
+  folder,
+  token,
+  port: 8730,
+  chat: async (request) => {
+    const path = new URL(request.url).pathname;
+    if (!path.startsWith("/chat/")) return null;
+    chatCalls.push(`${request.method} ${path}`);
+    return Response.json({ ok: true });
+  },
+});
+
+function get(path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Response> {
+  return handle(
+    new Request(`http://127.0.0.1:8730${path}`, {
+      method,
+      headers: { host: "127.0.0.1:8730", cookie: `digest-token=${token}`, ...headers },
+    }),
+  );
+}
+
+test("days: only folders with a page count, oldest first, as the pages' script and the landing page", () => {
+  expect(listDays(folder)).toEqual(["2026-11-29", "2026-11-30"]);
+  expect(listDays(join(folder, "nowhere"))).toEqual([]);
+  expect(daysScript(["2026-11-29"], { "2026-11-29": 1796040000 })).toBe(
+    'window.DIGEST_DAYS = ["2026-11-29"];\nwindow.DIGEST_PARTIAL = {"2026-11-29":1796040000};\n',
+  );
+  expect(landingPage(["2026-11-29", "2026-11-30"])).toContain('location.replace("2026-11-30/index.html"');
+  expect(landingPage([])).toContain("No digest yet");
+  writeDayIndex(folder);
+});
+
+test("site: the token address sets the cookie and drops the token from the address", async () => {
+  const response = await get("/2026-11-30/index.html?token=" + token, { cookie: "" });
+  expect(response.status).toBe(303);
+  expect(response.headers.get("location")).toBe("/2026-11-30/index.html");
+  expect(response.headers.get("set-cookie")).toBe(`digest-token=${token}; Path=/; HttpOnly; SameSite=Strict`);
+  expect((await get("/?token=wrong", { cookie: "" })).status).toBe(403);
+});
+
+test("site: no cookie, another host name or another site's post gets nothing", async () => {
+  expect((await get("/", { cookie: "" })).status).toBe(403);
+  expect((await get("/", { cookie: "digest-token=nope" })).status).toBe(403);
+  // a domain pointed at 127.0.0.1 (DNS rebinding) names itself in Host
+  expect((await get("/", { host: "evil.example:8730" })).status).toBe(403);
+  const post = await get("/chat/sessions", { origin: "https://evil.example" }, "POST");
+  expect(post.status).toBe(403);
+  expect(chatCalls).toEqual([]);
+});
+
+test("site: the latest day, a day's page, the list of days and the chat's routes", async () => {
+  const root = await get("/");
+  expect(root.status).toBe(302);
+  expect(root.headers.get("location")).toBe("/2026-11-30/index.html");
+  const page = await get("/2026-11-29/index.html");
+  expect(await page.text()).toBe("<p>page 2026-11-29</p>");
+  expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  expect((await get("/2026-11-29/")).headers.get("location")).toBe("/2026-11-29/index.html");
+  expect((await get("/2026-11-28/index.html")).status).toBe(404);
+  expect(await (await get("/days.js")).text()).toBe(
+    'window.DIGEST_DAYS = ["2026-11-29","2026-11-30"];\nwindow.DIGEST_PARTIAL = {};\n',
+  );
+  expect((await get("/../../etc/passwd")).status).toBe(404);
+  expect((await get("/2026-11-29/hn.json")).status).toBe(404);
+
+  const chat = await get("/chat/sessions", { origin: "http://127.0.0.1:8730" }, "POST");
+  expect(await chat.json()).toEqual({ ok: true });
+  expect(chatCalls).toEqual(["POST /chat/sessions"]);
+});
+
+test("site: the days that could be made, making one, and its progress as events", async () => {
+  const { Jobs } = await import("../src/jobs.ts");
+  const asked: string[] = [];
+  const jobs = new Jobs(async (date, report) => {
+    asked.push(date);
+    report("hn", { label: "Hacker News", state: "done", seconds: 1, chars: 10 });
+  });
+  const withJobs = site({
+    folder,
+    token,
+    port: 8730,
+    chat: async () => null,
+    jobs,
+    archived: () => ["2026-11-27", "2026-11-29", "2026-12-01"],
+    by: "Claude · sonnet",
+    today: () => "2026-12-01",
+  });
+  const call = (path: string, method = "GET", body?: unknown, type = "application/json") =>
+    withJobs(
+      new Request(`http://127.0.0.1:8730${path}`, {
+        method,
+        headers: { host: "127.0.0.1:8730", cookie: `digest-token=${token}`, "content-type": type },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    );
+
+  // made already, or not over yet: not offered
+  expect(await (await call("/api/days")).json()).toEqual({
+    made: ["2026-11-29", "2026-11-30"],
+    archived: ["2026-11-27"],
+    partial: {},
+    today: "2026-12-01",
+    by: "Claude · sonnet",
+    jobs: [],
+  });
+  expect((await call("/api/make", "POST", { date: "2026-12-02" })).status).toBe(400); // not come yet
+  expect((await call("/api/make", "POST", { date: "2026-11-20" })).status).toBe(400);
+  expect((await call("/api/make", "POST", { date: "2026-11-27" }, "text/plain")).status).toBe(415);
+
+  const events = await call("/api/events");
+  expect(events.headers.get("content-type")).toBe("text/event-stream");
+  const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
+  expect((await reader.read()).value).toBe('data: {"jobs":[]}\n\n');
+
+  const made = await call("/api/make", "POST", { date: "2026-11-27" });
+  expect(made.status).toBe(202);
+  expect(((await made.json()) as { date: string }).date).toBe("2026-11-27");
+  let last = "";
+  while (!last.includes('"state":"done"')) last = (await reader.read()).value ?? "";
+  expect(last).toContain('"sources":{"hn":{"label":"Hacker News","state":"done"');
+  await reader.cancel();
+  expect(asked).toEqual(["2026-11-27"]);
+});
+
+test("days: only days with a real share of posts count as archived", () => {
+  const counts = [
+    { day: "2026-07-24", posts: 1 }, // an old story a comment pointed at
+    { day: "2026-11-23", posts: 220 }, // the first sync started mid-day
+    { day: "2026-11-25", posts: 1188 },
+    { day: "2026-11-24", posts: 1281 },
+    { day: "2026-11-28", posts: 792 },
+  ];
+  expect(fullDays(counts)).toEqual(["2026-11-24", "2026-11-25", "2026-11-28"]);
+  expect(fullDays([])).toEqual([]);
+});
+
+test("site: today can be made so far, and a partial day that's over can be made whole", async () => {
+  const { Jobs } = await import("../src/jobs.ts");
+  const asked: string[] = [];
+  const jobs = new Jobs(async (date) => {
+    asked.push(date);
+  });
+  // 2026-11-29 was made before it was over
+  writeFileSync(join(folder, "2026-11-29", "partial.json"), '{"asOf":1796040000}\n');
+  try {
+    const handle = site({
+      folder,
+      token,
+      port: 8730,
+      chat: async () => null,
+      jobs,
+      archived: () => ["2026-11-29", "2026-11-30", "2026-12-01"],
+      today: () => "2026-12-01",
+    });
+    const call = (path: string, body?: unknown) =>
+      handle(
+        new Request(`http://127.0.0.1:8730${path}`, {
+          method: body === undefined ? "GET" : "POST",
+          headers: {
+            host: "127.0.0.1:8730",
+            cookie: `digest-token=${token}`,
+            "content-type": "application/json",
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+      );
+    const days = (await (await call("/api/days")).json()) as {
+      archived: string[];
+      partial: Record<string, number>;
+    };
+    expect(days.archived).toEqual(["2026-11-29"]);
+    expect(days.partial).toEqual({ "2026-11-29": 1796040000 });
+    expect((await call("/api/make", { date: "2026-12-01" })).status).toBe(202);
+    expect((await call("/api/make", { date: "2026-11-29" })).status).toBe(202);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(asked).toEqual(["2026-12-01", "2026-11-29"]);
+  } finally {
+    rmSync(join(folder, "2026-11-29", "partial.json"));
+  }
+});

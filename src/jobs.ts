@@ -1,0 +1,102 @@
+// The local server's digest jobs: days to make (src/make-day.ts), a few at a time, each with how its sources
+// are going, for the page's progress bar. A day already queued or being made isn't queued twice; a day
+// made or failed can be asked for again.
+
+import type { SourceProgress } from "./make-day.ts";
+
+export type Job = {
+  date: string;
+  state: "queued" | "running" | "done" | "failed";
+  sources: Record<string, SourceProgress>;
+  error?: string;
+  /** When it was asked for, started and finished (ms). */
+  asked: number;
+  started?: number;
+  finished?: number;
+};
+
+/** Makes one day, telling how each source is going. */
+export type MakeJob = (
+  date: string,
+  progress: (source: string, progress: SourceProgress) => void,
+) => Promise<void>;
+
+export class Jobs {
+  #make: MakeJob;
+  #parallel: number;
+  #jobs = new Map<string, Job>();
+  #listeners = new Set<(jobs: Job[]) => void>();
+
+  constructor(make: MakeJob, parallel = 2) {
+    this.#make = make;
+    this.#parallel = parallel;
+  }
+
+  /** The jobs, the latest asked for first; finished ones stay until asked for again. */
+  list(): Job[] {
+    // the map keeps the order they were asked in (a day asked again moves to the end)
+    return [...this.#jobs.values()].reverse();
+  }
+
+  /** Queues a day (or gives back its job if it's already queued or running). */
+  make(date: string): Job {
+    const known = this.#jobs.get(date);
+    if (known && (known.state === "queued" || known.state === "running")) return known;
+    const job: Job = { date, state: "queued", sources: {}, asked: Date.now() };
+    this.#jobs.delete(date);
+    this.#jobs.set(date, job);
+    this.#changed();
+    this.#next();
+    return job;
+  }
+
+  /** Calls `listener` with every change; gives back how to stop. */
+  watch(listener: (jobs: Job[]) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #next(): void {
+    const running = this.list().filter((job) => job.state === "running").length;
+    if (running >= this.#parallel) return;
+    // oldest asked first
+    const job = this.list()
+      .reverse()
+      .find((candidate) => candidate.state === "queued");
+    if (!job) return;
+    job.state = "running";
+    job.started = Date.now();
+    this.#changed();
+    void this.#make(job.date, (source, progress) => {
+      job.sources[source] = progress;
+      this.#changed();
+    })
+      .then(
+        () => {
+          // the sources only: a step before them (the "sync") isn't one
+          const sources = Object.entries(job.sources)
+            .filter(([key]) => key !== "sync")
+            .map(([, source]) => source);
+          const failed = sources.filter((source) => source.state === "failed");
+          job.state = failed.length > 0 && failed.length === sources.length ? "failed" : "done";
+          if (job.state === "failed")
+            job.error = failed.map((source) => `${source.label}: ${source.error}`).join("; ");
+        },
+        (error: Error) => {
+          job.state = "failed";
+          job.error = error.message;
+        },
+      )
+      .finally(() => {
+        job.finished = Date.now();
+        this.#changed();
+        this.#next();
+      });
+    this.#next();
+  }
+
+  #changed(): void {
+    const jobs = this.list();
+    for (const listener of this.#listeners) listener(jobs);
+  }
+}

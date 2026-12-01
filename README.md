@@ -6,6 +6,8 @@ like from a local SQLite archive of both.
 ```
 pnpm start                    # sync every source: first run 7 days back, then what's new + the last 36 h
 pnpm digest                   # yesterday's page → data/digests/<date>/index.html
+pnpm serve                    # read it in your browser, with a chat about it
+pnpm timer                    # once: every morning at 07:00, sync and make the missing days (pnpm daily)
 ```
 
 ## The digest
@@ -18,21 +20,44 @@ Built to be trusted rather than just read:
   active first.
 - **Made to scan.** Each source is a tab: a few one-line highlights, then cards grouped by theme, each a
   headline, one sentence and the main thread's numbers; "More" opens the detail and every thread.
+- **Any day.** The arrows beside the date (or ← →) go to the previous and next day that has a digest,
+  and the date opens a calendar of them. The page needs no server for this:
+  `data/digests/index.html` opens the latest day, and works straight from disk.
+- **Missing days, made on the spot** (with `pnpm serve`): the calendar shows the days the archive has
+  but no digest yet, dashed. Click one, confirm, and a bar under the header follows it, per source
+  (thinking, writing, done), until it says the day is ready. Two days are made at a time; who writes
+  them is the default writer, or `pnpm serve -- --agent … --model … --effort …` (or `$DIGEST_AGENT`, …).
+- **Today so far** (with `pnpm serve`): today shows in the calendar too. Making it syncs the archive
+  first, then writes a digest of what's there up to now, marked "So far" on its page with the time.
+  "Make it again" brings it up to date. A sync many hours after the last one takes a few minutes (130 s
+  after 16 hours); one an hour after the last, about 30 s.
+- **Every morning on its own**: `pnpm timer` installs a systemd user timer that runs `pnpm daily` at
+  07:00. It syncs, then makes every day of the past week that has no digest yet, or only a "so far"
+  one, with the default writer at the time it runs. If the computer was off or asleep at 07:00, it runs
+  once it's back. Options: `pnpm timer -- --at 06:30` (and `--agent`, `--model`, `--effort` to pin
+  another writer), or `--remove` to take it out.
+  Its runs: `journalctl --user -u digest-daily`.
 - **The model writes sentences, never facts.** It answers with JSON (highlights; sections of items with
   a headline, a one-sentence gist, an optional detail and the threads covered) whose sentences cite refs
   like `[hn/50646108]` (a thread) or `[hn/50646108/50647000]` (a comment). The page fills in every
   title, point count, comment count and link from the archive. Each citation is a link to that thread
   or comment, and hovering it shows the comment's start. A ref that wasn't in the pack is marked "?" and
   listed.
-- **Any agent.** The app calls no model API; the summary is a command line that gets the prompt on
-  stdin, or as a file where the command says `{file}`:
+- **Your agent, with nothing but the text.** Claude, Codex or opencode writes the summary, on your own
+  subscription, through [acp-chat](../acp-chat) (the Agent Client Protocol), like the chat. The prompt
+  holds the day's threads and comments, so the agent gets no tools at all. That text was written by
+  strangers, and nothing in it can make the agent read a file, run a command or open a page.
 
   ```
-  pnpm digest                                            # claude -p (the default)
-  pnpm digest -- --agent "claude -p --model sonnet"
-  pnpm digest -- --agent 'opencode run -f {file} "Follow the attached instructions."'
-  DIGEST_AGENT="…" pnpm digest                           # or set it once
+  pnpm digest                                            # Codex, gpt-6.2-sol, effort high (the default)
+  pnpm digest -- --effort medium                         # the default, less effort
+  pnpm digest -- --agent claude --model sonnet --effort low
+  DIGEST_AGENT=claude DIGEST_MODEL=… pnpm digest          # or set them once
   ```
+
+  The default lives in [src/summarise.ts](src/summarise.ts) (`DEFAULTS`). Another agent without a
+  model gets its own default model and effort. A model or effort the agent doesn't offer is an error
+  that lists the ones it does. Claude Sonnet at low effort took about 25 seconds for a day.
 
 - **Or no agent at all**: `--prepare-only` writes the prompts; give `<source>.prompt.md` to any model,
   save its JSON answer as `<source>.json` beside it, then `--render-only`. `--render-only` also
@@ -48,12 +73,32 @@ The prompt is [prompts/digest.md](prompts/digest.md).
 |---|---|---|
 | `--date YYYY-MM-DD` | yesterday | which local day |
 | `--source NAME` | all | only this source (repeatable) |
-| `--agent "COMMAND"` | `$DIGEST_AGENT`, else `claude -p` | what writes the summary |
+| `--agent NAME` | `$DIGEST_AGENT`, else `codex` | who writes the summary: claude, codex, opencode |
+| `--model NAME`, `--effort LEVEL` | `$DIGEST_MODEL`, `$DIGEST_EFFORT`, else `gpt-6.2-sol`, `high` (another agent: its own) | in the agent's own naming |
 | `--prepare-only` / `--render-only` | | see above |
 | `--db PATH`, `--out DIR` | `data/digest.db`, `data/digests` | |
 
-To ask about an item, copy its ref ("copy ref" next to each thread) and ask an agent opened in this
-folder; the archive is plain SQLite, described below.
+## Chat
+
+Ask about a day, or about one card, and get answers that cite the threads and comments they come from.
+Claude, Codex or opencode answers, on your own subscription, through
+[acp-chat](../acp-chat) (the Agent Client Protocol). Each agent is locked down to three read-only
+tools on the archive ([app/chat-tools.ts](app/chat-tools.ts): one thread with its best comments, a
+day's threads, a SELECT query). It gets no files, no shell, no web, and none of your connectors.
+
+**In the browser**: `pnpm serve` serves the pages on http://127.0.0.1:8730 with the chat: a **Chat**
+button for the whole day, and **Ask** on each card, which opens the panel and asks what the item is and
+what the comments made of it. Pick the agent, its model and its effort at the bottom of the panel; each
+agent's choice is remembered. Open the address it prints once
+per browser: it carries a token that sets a cookie, and after that http://127.0.0.1:8730/ is enough. The
+server answers only on 127.0.0.1, only to that browser, and only to its own pages
+([src/site.ts](src/site.ts)). Opened from disk, the pages have no chat.
+
+**In the terminal**: `pnpm chat -- --agent codex --date 2026-11-30` (or `--ref hn/50646108` to start
+about one thread; "copy ref" next to each thread on the page).
+
+Agents: the Claude and Codex adapters are dependencies here; opencode needs `opencode` on your PATH, and
+a model it can use.
 
 ## The archive
 

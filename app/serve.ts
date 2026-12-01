@@ -1,0 +1,144 @@
+// `node app/serve.ts` (or `pnpm serve`): the digest in your browser, with the chat. A local server on
+// 127.0.0.1 that serves the day pages (data/digests) and the chat's routes; each page then shows a "Chat"
+// button and an "Ask" on each card, answered by Claude, Codex or opencode through acp-chat, with the same
+// three read-only archive tools as the terminal chat. The calendar also offers the days the archive has
+// but no digest yet: "Make" runs the digest for that day here, its progress shown on the page; today can be
+// made so far (synced first, then marked partial on its page). Who may use it: src/site.ts.
+//
+//   --port 8730
+//   --agent codex          who makes missing days (also $DIGEST_AGENT), as in `pnpm digest`
+//   --model gpt-6.2-sol    its model (also $DIGEST_MODEL)
+//   --effort high          its effort (also $DIGEST_EFFORT)
+//   --db data/digest.db
+//   --out data/digests
+//
+// It prints the address to open once per browser (it carries a token, kept in data/serve-token so the
+// address stays the same from one start to the next); after that, http://127.0.0.1:8730/ is enough.
+
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { AGENTS, chatServer, claude, codex, opencode } from "acp-chat";
+import { chatSetup } from "../src/chat-setup.ts";
+import { fullDays } from "../src/days.ts";
+import { openDb } from "../src/db.ts";
+import { runSync } from "../src/run-sync.ts";
+import { Jobs } from "../src/jobs.ts";
+import { makeDay } from "../src/make-day.ts";
+import { dayOf } from "../src/pack.ts";
+import { writer, type Writer } from "../src/summarise.ts";
+import { serve } from "../src/node-http.ts";
+import { site } from "../src/site.ts";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const options = {
+  port: 8730,
+  db: `${root}data/digest.db`,
+  out: `${root}data/digests`,
+};
+const asked: Partial<Writer> = {};
+const argv = process.argv.slice(2);
+for (let index = 0; index < argv.length; index++) {
+  const [flag, inline] = argv[index]!.split("=", 2);
+  const value = inline ?? argv[++index];
+  if (flag === "--port" && value) options.port = Number(value);
+  else if (flag === "--agent" && value && value in AGENTS) asked.agent = value;
+  else if (flag === "--model" && value) asked.model = value;
+  else if (flag === "--effort" && value) asked.effort = value;
+  else if (flag === "--db" && value) options.db = value;
+  else if (flag === "--out" && value) options.out = value;
+  else {
+    console.error(
+      "usage: node app/serve.ts [--port 8730] [--agent claude|codex|opencode] [--model NAME] [--effort LEVEL]\n" +
+        "                         [--db data/digest.db] [--out data/digests]",
+    );
+    process.exit(1);
+  }
+}
+const { agent, model, effort } = writer(asked);
+
+const token = loadToken(`${root}data/serve-token`);
+// The agents' working folder: empty, so there's nothing there for them to read.
+const work = `${root}data/chat`;
+mkdirSync(work, { recursive: true });
+
+const chat = chatServer({
+  agents: [claude({ root }), codex({ root }), opencode({ root })],
+  cwd: work,
+  setup: chatSetup(root, options.db),
+});
+
+// Making missing days: the archive (read here for which days it has, and by each job), two days at a time.
+const db = openDb(options.db);
+const jobs = new Jobs(async (date, progress) => {
+  // A day not over yet, or only just over, needs the archive's latest first.
+  if (dayOf(date).to > Date.now() / 1000 - 6 * 3600) {
+    const started = Date.now();
+    const report = (state: "syncing" | "done") =>
+      progress("sync", {
+        label: "Sync",
+        state,
+        seconds: Math.round((Date.now() - started) / 1000),
+        chars: 0,
+      });
+    report("syncing");
+    await runSync(root, options.db);
+    report("done");
+    archived.at = 0;
+  }
+  await makeDay({ date, agent, model, effort, db, out: options.out, root, progress });
+});
+let archived: { days: string[]; at: number } = { days: [], at: 0 };
+const archivedDays = () => {
+  // a minute is fresh enough: a sync adds a day once a day
+  if (Date.now() - archived.at > 60_000) {
+    const counts = db
+      .prepare(
+        "SELECT date(created_utc, 'unixepoch', 'localtime') AS day, COUNT(*) AS posts FROM posts GROUP BY day",
+      )
+      .all() as { day: string; posts: number }[];
+    archived = { days: fullDays(counts), at: Date.now() };
+  }
+  return archived.days;
+};
+const by = [AGENTS[agent]!().label, model, effort && `effort ${effort}`].filter(Boolean).join(" · ");
+
+const handler = site({
+  folder: options.out,
+  token,
+  port: options.port,
+  chat: (request) => chat.handle(request),
+  jobs,
+  archived: archivedDays,
+  by,
+});
+
+try {
+  await serve(handler, "127.0.0.1", options.port);
+} catch (error) {
+  console.error(`Can't listen on 127.0.0.1:${options.port}: ${(error as Error).message} (another --port?)`);
+  chat.close();
+  process.exit(1);
+}
+console.log(`Digest: http://127.0.0.1:${options.port}/?token=${token}`);
+console.log("(open it once per browser; Ctrl+C stops the server and the agents)");
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    chat.close();
+    process.exit(0);
+  });
+}
+
+/** The token from the last start, or a new one (readable by you only). */
+function loadToken(file: string): string {
+  try {
+    const saved = readFileSync(file, "utf8").trim();
+    if (/^[0-9a-f]{32}$/.test(saved)) return saved;
+  } catch {
+    // first start
+  }
+  const fresh = randomBytes(16).toString("hex");
+  writeFileSync(file, `${fresh}\n`, { mode: 0o600 });
+  return fresh;
+}

@@ -30,7 +30,8 @@ export type SourcePage = {
   notes: string[];
 };
 
-export type Page = { date: string; generated: number; sources: SourcePage[] };
+/** `partial`: made before the day was over, from what the archive had by `generated`. */
+export type Page = { date: string; generated: number; sources: SourcePage[]; partial?: boolean };
 
 /** How many threads the "not in the digest" list shows before "and N more". */
 const LEFT_OUT = 60;
@@ -55,8 +56,18 @@ export function renderPage(page: Page): string {
         `<a class="tab" href="#${escape(source.name)}" data-tab="${escape(source.name)}"${index === 0 ? ' aria-current="page"' : ""}>${escape(source.label)}</a>`,
     )
     .join("");
+  // What a chat about the whole day starts from: the day and its highlights.
+  const dayContext = [
+    `They're reading the digest for ${page.date} (${day}): ${page.sources.map((source) => source.label).join(" and ")}.`,
+    ...page.sources
+      .filter((source) => source.summary)
+      .map(
+        (source) =>
+          `${source.label} highlights:\n${source.summary!.highlights.map((line) => `- ${mask(line)}`).join("\n")}`,
+      ),
+  ].join("\n\n");
   return `<!doctype html>
-<html lang="en">
+<html lang="en" data-date="${escape(page.date)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -66,24 +77,50 @@ export function renderPage(page: Page): string {
 <body>
 <header class="top">
   <div class="wrap bar">
-    <h1>Digest <span class="date">${escape(day)}</span></h1>
-    <nav class="tabs">${tabs}</nav>
+    <div class="when">
+      <h1>Digest</h1>
+      <nav class="days" aria-label="Days">
+        <a class="step" data-step="prev" title="Previous day (←)" aria-label="Previous day" hidden>‹</a>
+        <button class="pick" type="button" aria-expanded="false" title="Pick a day">${escape(day)}</button>
+        <a class="step" data-step="next" title="Next day (→)" aria-label="Next day" hidden>›</a>
+        <div class="calendar" role="dialog" aria-label="Pick a day" hidden></div>
+      </nav>
+    </div>
+    <div class="actions">
+      <nav class="tabs">${tabs}</nav>
+      <button class="ask-day" type="button" data-context="${escape(dayContext)}" hidden>Chat</button>
+    </div>
   </div>
+  <div class="wrap jobs" aria-live="polite" hidden></div>
 </header>
 <main class="wrap">
-${page.sources.map(renderSource).join("\n")}
+${
+  page.partial
+    ? `<p class="partial">So far: this digest covers ${escape(day)} up to ${escape(new Date(page.generated * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))}, and the points and comments of recent posts were still coming in. <button class="remake" type="button" data-date="${escape(page.date)}" hidden>Make it again</button></p>`
+    : ""
+}
+${page.sources.map((source) => renderSource(source, page.date)).join("\n")}
 <footer>Made ${escape(generated)} from the local archive. Threads are chosen by points + comments, not by the model;
 the model writes the sentences, and every number, title and link comes from the archive.</footer>
 </main>
+<aside class="chat-panel" aria-label="Chat" hidden>
+  <div class="chat-head"><strong>Chat</strong><span class="chat-about"></span><button class="chat-close" type="button" aria-label="Close the chat">×</button></div>
+</aside>
+<script src="../days.js"></script>
 <script>${SCRIPT}</script>
 </body>
 </html>
 `;
 }
 
-type Context = { source: SourcePage; byRef: Map<string, Thread>; comments: Map<string, PackedComment> };
+type Context = {
+  source: SourcePage;
+  date: string;
+  byRef: Map<string, Thread>;
+  comments: Map<string, PackedComment>;
+};
 
-function renderSource(source: SourcePage): string {
+function renderSource(source: SourcePage, date: string): string {
   const byRef = new Map<string, Thread>(source.threads.map((thread) => [thread.ref, thread]));
   const comments = new Map<string, PackedComment>();
   for (const candidate of source.candidates) {
@@ -92,7 +129,7 @@ function renderSource(source: SourcePage): string {
       for (const reply of comment.children) comments.set(reply.ref, reply);
     }
   }
-  const context = { source, byRef, comments };
+  const context = { source, date, byRef, comments };
   const totalComments = source.threads.reduce((sum, thread) => sum + thread.comments, 0);
 
   let body: string;
@@ -147,10 +184,16 @@ function renderCard(item: Item, context: Context): string {
     </p>`;
   }
   const detail = item.detail.trim() ? `<p class="detail">${prose(item.detail, context)}</p>` : "";
+  // What a chat about this card starts from: what the digest said, and the threads to look up.
+  const ask = [
+    `They're asking about this item of the ${context.source.label} digest for ${context.date}: "${mask(item.headline)}".`,
+    `The digest said: ${mask(item.gist)} ${mask(item.detail)}`.trim(),
+    `Its threads: ${item.threads.join(", ")}.`,
+  ].join("\n");
   return `<article class="card">
     <h4>${escape(mask(item.headline))}</h4>
     <p class="gist">${prose(item.gist, context)}</p>
-    ${facts}
+    <div class="foot">${facts}<button class="ask" type="button" data-context="${escape(ask)}" data-title="${escape(mask(item.headline))}" hidden>Ask</button></div>
     <details>
       <summary>More</summary>
       ${detail}
@@ -277,13 +320,69 @@ a { color: inherit; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap;
   padding-top: .55rem; padding-bottom: .55rem; }
 h1 { font-size: 1.1rem; margin: 0; letter-spacing: -.01em; }
-h1 .date { color: var(--muted); font-weight: 400; margin-left: .35rem; }
+.when { display: flex; align-items: center; gap: .5rem; }
+.days { position: relative; display: flex; align-items: center; }
+.step { text-decoration: none; color: var(--muted); font-size: 1.25rem; line-height: 1; padding: .05rem .45rem .2rem;
+  border-radius: 6px; }
+.step:hover { color: var(--text); background: var(--surface); }
+.pick { font: inherit; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 6px;
+  padding: .1rem .45rem; cursor: pointer; }
+.pick:hover, .pick[aria-expanded="true"] { color: var(--text); border-color: var(--line); background: var(--surface); }
+.calendar { position: absolute; top: calc(100% + .45rem); left: 0; z-index: 3; width: 17rem; padding: .6rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgb(0 0 0 / .14); }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .35rem; font-size: .9rem; }
+.cal-head button { font: inherit; font-size: 1.15rem; line-height: 1; background: none; border: 0; border-radius: 6px;
+  color: var(--muted); cursor: pointer; padding: .1rem .5rem .25rem; }
+.cal-head button:hover:not(:disabled) { color: var(--text); background: var(--raised); }
+.cal-head button:disabled { opacity: .3; cursor: default; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; font-size: .82rem; }
+.cal-grid b { font-weight: 500; font-size: .7rem; color: var(--muted); padding: .2rem 0; }
+.cal-grid a, .cal-grid span { padding: .3rem 0; border-radius: 6px; }
+.cal-grid a { text-decoration: none; font-weight: 600; color: var(--accent); background: var(--accent-soft); }
+.cal-grid a:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.cal-grid a.current { color: var(--surface); background: var(--accent); }
+.cal-grid .off { color: var(--muted); opacity: .45; }
+.cal-grid .make { font: inherit; color: var(--muted); background: none; border: 1px dashed var(--line);
+  border-radius: 6px; padding: .3rem 0; cursor: pointer; }
+.cal-grid .make:hover { color: var(--accent); border-color: var(--accent); }
+.cal-grid .make.busy { color: var(--accent); border-style: solid; animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .45; } }
+.cal-note { margin: .5rem 0 0; font-size: .75rem; color: var(--muted); }
+.cal-ask { margin-top: .55rem; padding-top: .55rem; border-top: 1px solid var(--line); font-size: .84rem; }
+.cal-ask p { margin: 0 0 .45rem; }
+.cal-ask .small { margin: 0 0 .5rem; }
+.cal-ask button, .job button { font: inherit; font-size: .8rem; padding: .25rem .75rem; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--line); color: var(--text); background: var(--raised); }
+.cal-ask .go { border-color: var(--accent); color: var(--surface); background: var(--accent); font-weight: 600; }
+.jobs { display: flex; flex-direction: column; gap: .35rem; padding-bottom: .55rem; }
+.job { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; padding: .45rem .75rem;
+  font-size: .84rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.job strong { font-weight: 600; }
+.job .parts { color: var(--muted); font-size: .8rem; }
+.job .meter { flex: 1 1 8rem; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.job .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .5s; }
+.job.failed { border-color: var(--bad); }
+.job.failed .why { color: var(--bad); font-size: .8rem; flex-basis: 100%; }
+.job a { color: var(--accent); font-weight: 600; }
+.job .dismiss { border: 0; background: none; color: var(--muted); font-size: 1.1rem; line-height: 1; padding: 0 .2rem;
+  margin-left: auto; }
+.actions { display: flex; align-items: center; gap: .5rem; }
+.ask-day { font: inherit; font-size: .88rem; padding: .28rem .9rem; border-radius: 999px; border: 1px solid var(--accent);
+  color: var(--accent); background: none; cursor: pointer; }
+.ask-day:hover, body.chatting .ask-day { background: var(--accent-soft); }
 .tabs { display: flex; gap: .25rem; padding: .2rem; border-radius: 999px; background: var(--surface);
   border: 1px solid var(--line); }
 .tab { text-decoration: none; font-size: .88rem; padding: .25rem .8rem; border-radius: 999px; color: var(--muted); }
 .tab[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .source { padding: 1.25rem 0 1rem; scroll-margin-top: 4rem; }
 .stats { margin: 0 0 .6rem; font-size: .8rem; color: var(--muted); }
+.partial { margin: 1.1rem 0 0; padding: .55rem .8rem; font-size: .88rem; border: 1px dashed var(--accent);
+  border-radius: 10px; background: var(--accent-soft); }
+.partial button { font: inherit; font-size: .8rem; margin-left: .4rem; padding: .15rem .65rem; border-radius: 7px;
+  border: 1px solid var(--accent); color: var(--accent); background: var(--surface); cursor: pointer; }
+.cal-grid a.part { background: none; box-shadow: inset 0 0 0 1px var(--accent); }
+.cal-grid a.part.current { color: var(--surface); background: var(--accent); }
+.cal-grid .make.today { border-color: var(--accent); color: var(--accent); }
 .highlights { margin: 0 0 1.5rem; padding: .9rem 1.1rem .9rem 2rem; background: var(--surface);
   border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; font-size: 1.02rem; }
 .highlights li { margin: .2rem 0; }
@@ -295,7 +394,11 @@ h3 { font-size: .75rem; text-transform: uppercase; letter-spacing: .09em; color:
   border: 1px solid var(--line); border-radius: 12px; }
 .card h4 { margin: 0 0 .3rem; font-size: 1rem; line-height: 1.3; letter-spacing: -.01em; }
 .gist { margin: 0 0 .5rem; color: var(--text); }
-.facts { margin: auto 0 0; padding-top: .35rem; font-size: .8rem; color: var(--muted); }
+.foot { display: flex; align-items: flex-end; gap: .5rem; margin-top: auto; }
+.facts { flex: 1; margin: 0; padding-top: .35rem; font-size: .8rem; color: var(--muted); }
+.ask { font: inherit; font-size: .75rem; color: var(--accent); background: none; border: 1px solid var(--line);
+  border-radius: 6px; padding: .05rem .55rem; cursor: pointer; }
+.ask:hover { border-color: var(--accent); }
 .facts a { text-decoration: none; }
 .facts a:hover { color: var(--text); text-decoration: underline; }
 .card details { margin-top: .35rem; border-top: 1px solid var(--line); padding-top: .35rem; }
@@ -327,27 +430,44 @@ sup { line-height: 0; }
 .problem { color: var(--bad); }
 code { font-size: .9em; }
 footer { font-size: .8rem; color: var(--muted); padding: 1.5rem 0 3rem; border-top: 1px solid var(--line); }
+.chat-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 2; width: min(30rem, 100%); display: flex;
+  flex-direction: column; background: var(--surface); border-left: 1px solid var(--line);
+  box-shadow: -10px 0 30px rgb(0 0 0 / .08); }
+.chat-head { display: flex; align-items: center; gap: .6rem; padding: .55rem .6rem .55rem 1rem;
+  border-bottom: 1px solid var(--line); }
+.chat-about { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted);
+  font-size: .85rem; }
+.chat-close { font: inherit; font-size: 1.4rem; line-height: 1; padding: 0 .4rem .15rem; background: none; border: 0;
+  border-radius: 6px; color: var(--muted); cursor: pointer; }
+.chat-close:hover { color: var(--text); background: var(--raised); }
+.chat-panel acp-chat { flex: 1; min-height: 0; --chat-bg: var(--surface); --chat-surface: var(--raised);
+  --chat-text: var(--text); --chat-muted: var(--muted); --chat-line: var(--line); --chat-accent: var(--accent);
+  --chat-accent-soft: var(--accent-soft); --chat-error: var(--bad); }
+@media (min-width: 76rem) { body.chatting { padding-right: 30rem; } }
 `;
 
-// Tabs: one source at a time, chosen by the URL's #hash, else the last one viewed, else the first. Without
-// script, both sources simply show one after the other.
+// The page's script, kept free of template literals (it sits inside one). Without script, both sources show
+// one after the other and the rest simply isn't there.
+//
+// - Tabs: one source at a time, chosen by the URL's #hash, else the last one viewed, else the first.
+// - Days: the arrows (and ← →) and the calendar move between the days that have a page, listed by
+//   ../days.js (app/digest.ts writes it, the local server makes it); the tab shown stays.
+// - Chat: only when the page comes from the local server (`pnpm serve`, app/serve.ts), which answers
+//   /chat/agents and serves acp-chat's <acp-chat> element. Opened from disk, none of it shows.
 const SCRIPT = `
 const sources = [...document.querySelectorAll(".source")];
 const tabs = [...document.querySelectorAll(".tab")];
+let current = sources[0].dataset.source;
 function show(name, remember) {
   if (!sources.some((s) => s.dataset.source === name)) name = sources[0].dataset.source;
+  current = name;
   for (const s of sources) s.hidden = s.dataset.source !== name;
   for (const t of tabs) {
     if (t.dataset.tab === name) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
   }
   if (remember) { try { localStorage.setItem("digest-tab", name); } catch {} }
+  updateSteps();
 }
-let saved = null;
-try { saved = localStorage.getItem("digest-tab"); } catch {}
-show(location.hash.slice(1) || saved, false);
-for (const t of tabs) t.addEventListener("click", (event) => {
-  event.preventDefault(); show(t.dataset.tab, true); history.replaceState(null, "", "#" + t.dataset.tab); scrollTo(0, 0);
-});
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button.ref");
   if (!button) return;
@@ -359,5 +479,266 @@ document.addEventListener("click", async (event) => {
   }
   button.textContent = "copied"; button.classList.add("done");
   setTimeout(() => { button.textContent = "copy ref"; button.classList.remove("done"); }, 1500);
+});
+
+const date = document.documentElement.dataset.date;
+const days = Array.isArray(window.DIGEST_DAYS) ? [...window.DIGEST_DAYS] : [];
+if (!days.includes(date)) { days.push(date); days.sort(); }
+const steps = { prev: days.filter((d) => d < date).at(-1), next: days.find((d) => d > date) };
+const dayUrl = (day) => "../" + day + "/index.html#" + current;
+function updateSteps() {
+  for (const link of document.querySelectorAll(".step")) {
+    const day = steps[link.dataset.step];
+    link.hidden = !day;
+    if (day) link.href = dayUrl(day);
+  }
+}
+document.addEventListener("keydown", (event) => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.target.closest("input, textarea, select, [contenteditable], acp-chat")) return;
+  if (event.key === "Escape") { openCalendar(false); return; }
+  const day = event.key === "ArrowLeft" ? steps.prev : event.key === "ArrowRight" ? steps.next : null;
+  if (day) location.href = dayUrl(day);
+});
+
+const nav = document.querySelector(".days");
+const pick = nav.querySelector(".pick");
+const calendar = nav.querySelector(".calendar");
+const monthName = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
+let month = date.slice(0, 7);
+// From the local server (/api/days): the days that could be made, today (made so far), who would write
+// them, the jobs. The partial days (made before they were over) come with days.js too.
+let makeable = [];
+let today = null;
+let madeBy = "";
+let jobs = [];
+let asking = null;
+let partial = window.DIGEST_PARTIAL && typeof window.DIGEST_PARTIAL === "object" ? window.DIGEST_PARTIAL : {};
+const longDay = (day) => new Date(day + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+const clock = (seconds) => new Date(seconds * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const dayName = (day) => (day === today ? "Today so far" : longDay(day));
+function drawCalendar() {
+  const [year, number] = month.split("-").map(Number);
+  const lead = (new Date(year, number - 1, 1).getDay() + 6) % 7;
+  const count = new Date(year, number, 0).getDate();
+  const have = new Set(days);
+  const months = days.concat(makeable, today ? [today] : []).map((d) => d.slice(0, 7));
+  const arrow = (delta, label, enabled) =>
+    '<button type="button" data-month="' + delta + '" aria-label="' + label + '"' + (enabled ? "" : " disabled") + ">" +
+    (delta < 0 ? "‹" : "›") + "</button>";
+  let html = '<div class="cal-head">' + arrow(-1, "Previous month", months.some((m) => m < month)) +
+    "<strong>" + monthName.format(new Date(year, number - 1, 1)) + "</strong>" +
+    arrow(1, "Next month", months.some((m) => m > month)) + '</div><div class="cal-grid">';
+  for (const name of ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]) html += "<b>" + name + "</b>";
+  for (let i = 0; i < lead; i++) html += "<span></span>";
+  const running = new Set(jobs.filter((j) => j.state === "queued" || j.state === "running").map((j) => j.date));
+  for (let n = 1; n <= count; n++) {
+    const day = month + "-" + String(n).padStart(2, "0");
+    const classes = [day === date ? "current" : "", partial[day] ? "part" : ""].filter(Boolean).join(" ");
+    if (have.has(day))
+      html += '<a href="' + dayUrl(day) + '"' + (classes ? ' class="' + classes + '"' : "") +
+        (day === date ? ' aria-current="date"' : "") +
+        (partial[day] ? ' title="So far: up to ' + clock(partial[day]) + '"' : "") + ">" + n + "</a>";
+    else if (makeable.includes(day) || day === today)
+      html += '<button type="button" class="make' + (day === today ? " today" : "") + (running.has(day) ? " busy" : "") +
+        '" data-make="' + day + '" title="' + (running.has(day) ? "Being made" : day === today ? "Today so far: make it" :
+        "No digest yet: make it") + '">' + n + "</button>";
+    else html += '<span class="off">' + n + "</span>";
+  }
+  html += "</div>";
+  if (makeable.length || today) {
+    html += '<p class="cal-note">' + (makeable.length ? "Dashed: archived, no digest yet. " : "") +
+      (today ? "Today can be made so far. " : "") + "Click one to make it." +
+      (Object.keys(partial).length ? " Outlined: made before the day was over." : "") + "</p>";
+  }
+  if (asking) {
+    html += '<div class="cal-ask"><p>Make ' + (asking === today ? "<strong>today so far</strong>" :
+      "the digest for <strong>" + longDay(asking) + "</strong>") + "?</p>" +
+      '<p class="small">' + (asking === today ? "The archive is synced first. " : "") +
+      (madeBy || "The digest's agent") + " writes it, in about a minute or two.</p>" +
+      '<button type="button" class="go" data-go="' + asking + '">Make it</button> ' +
+      '<button type="button" data-cancel>Not now</button></div>';
+  }
+  calendar.innerHTML = html;
+}
+function openCalendar(open) {
+  calendar.hidden = !open;
+  if (!open) asking = null;
+  pick.setAttribute("aria-expanded", String(open));
+  if (open) { month = date.slice(0, 7); drawCalendar(); }
+}
+pick.addEventListener("click", () => openCalendar(calendar.hidden));
+calendar.addEventListener("click", (event) => {
+  const make = event.target.closest("[data-make]");
+  if (make) { asking = make.classList.contains("busy") ? null : make.dataset.make; drawCalendar(); return; }
+  const go = event.target.closest("[data-go]");
+  if (go) { startJob(go.dataset.go); asking = null; openCalendar(false); return; }
+  if (event.target.closest("[data-cancel]")) { asking = null; drawCalendar(); return; }
+  const button = event.target.closest("[data-month]");
+  if (!button) return;
+  const [year, number] = month.split("-").map(Number);
+  const next = new Date(year, number - 1 + Number(button.dataset.month), 1);
+  month = next.getFullYear() + "-" + String(next.getMonth() + 1).padStart(2, "0");
+  drawCalendar();
+});
+// composedPath: the month arrows are redrawn by their own click, so they're no longer in the page by now.
+document.addEventListener("click", (event) => {
+  if (!calendar.hidden && !event.composedPath().includes(nav)) openCalendar(false);
+});
+
+const panel = document.querySelector(".chat-panel");
+let chat = null;
+function cite(ref) {
+  const [source, post, comment] = ref.split("/");
+  if (!post) return null;
+  let href;
+  if (source === "hn") href = "https://news.ycombinator.com/item?id=" + (comment || post);
+  else if (source === "localllama")
+    href = "https://www.reddit.com/r/LocalLLaMA/comments/" + post + "/" + (comment ? "comment/" + comment + "/" : "");
+  else return null;
+  const row = document.querySelector('.ref[data-ref="' + CSS.escape(source + "/" + post) + '"]');
+  const title = row ? row.closest("li").querySelector(".title").textContent : ref;
+  return { href, title: comment ? "A comment on: " + title : title };
+}
+function openChat(open) {
+  panel.hidden = !open;
+  document.body.classList.toggle("chatting", open);
+}
+if (location.protocol === "http:" || location.protocol === "https:") {
+  fetch("/chat/agents")
+    .then((response) => (response.ok ? import("/chat/element.js") : null))
+    .then((loaded) => {
+      if (!loaded) return;
+      chat = document.createElement("acp-chat");
+      chat.setAttribute("endpoint", "/chat/");
+      chat.cite = cite;
+      panel.append(chat);
+      for (const button of document.querySelectorAll(".ask, .ask-day")) button.hidden = false;
+    })
+    .catch(() => {});
+}
+document.addEventListener("click", (event) => {
+  if (!chat) return;
+  const ask = event.target.closest(".ask");
+  if (ask) {
+    openChat(true);
+    panel.querySelector(".chat-about").textContent = ask.dataset.title;
+    chat.start(ask.dataset.context, "What is this about, and what did the comments make of it?");
+    return;
+  }
+  const day = event.target.closest(".ask-day");
+  if (day) {
+    if (!panel.hidden) { openChat(false); return; }
+    openChat(true);
+    if (chat.empty) {
+      panel.querySelector(".chat-about").textContent = "The whole day";
+      chat.start(day.dataset.context);
+    }
+    chat.focus();
+    return;
+  }
+  if (event.target.closest(".chat-close")) openChat(false);
+});
+
+// Making days: the jobs bar under the header, fed by the server's events; a day made joins the arrows and
+// the calendar. Finished jobs show until dismissed, for ten minutes at most.
+const jobsBar = document.querySelector(".jobs");
+const dismissed = new Set();
+try { for (const d of JSON.parse(sessionStorage.getItem("digest-dismissed") || "[]")) dismissed.add(d); } catch {}
+const expected = 9000; // a source's answer, in characters, roughly: for the meter
+function sourceShare(p) {
+  if (p.state === "done" || p.state === "failed") return 1;
+  if (p.state === "writing") return 0.15 + 0.85 * Math.min(p.chars / expected, 0.97);
+  return p.state === "thinking" ? 0.08 : 0;
+}
+const partSays = (p) =>
+  p.label === "Sync" ? (p.state === "done" ? "archive synced" : "syncing the archive") : p.label + " " + p.state;
+function drawJobs() {
+  const now = Date.now();
+  const shown = jobs.filter((j) => j.state === "queued" || j.state === "running" ||
+    (!dismissed.has(j.date + ":" + j.finished) && now - (j.finished || 0) < 600000));
+  jobsBar.hidden = shown.length === 0;
+  jobsBar.innerHTML = shown.map((j) => {
+    const parts = Object.values(j.sources);
+    const label = "<strong>" + dayName(j.date) + "</strong>";
+    const close = '<button type="button" class="dismiss" data-dismiss="' + j.date + ":" + j.finished + '" aria-label="Dismiss">×</button>';
+    if (j.state === "done") return '<div class="job">' + label + ' is ready: <a href="' + dayUrl(j.date) + '">open it</a>' + close + "</div>";
+    if (j.state === "failed") return '<div class="job failed">' + label + " couldn't be made " +
+      '<button type="button" data-retry="' + j.date + '">Try again</button>' + close +
+      '<span class="why"></span></div>';
+    if (j.state === "queued") return '<div class="job">' + label + ': waiting for the one before</div>';
+    // the meter follows the sources; the sync before them only shows in words
+    const sources = Object.entries(j.sources).filter(([key]) => key !== "sync").map(([, p]) => p);
+    const share = sources.length ? sources.reduce((sum, p) => sum + sourceShare(p), 0) / sources.length : 0.03;
+    const seconds = Math.round((now - j.started) / 1000);
+    const says = parts.map(partSays).join(" · ");
+    return '<div class="job">Making ' + label + '<span class="meter"><i style="width:' + Math.round(share * 100) + '%"></i></span>' +
+      '<span class="parts">' + (says || "starting") + " · " + seconds + "s</span></div>";
+  }).join("");
+  // the reason, as text (it can quote anything)
+  const failed = shown.filter((j) => j.state === "failed");
+  jobsBar.querySelectorAll(".why").forEach((line, i) => { line.textContent = failed[i] ? failed[i].error || "" : ""; });
+}
+function jobsChanged(list) {
+  const before = new Set(jobs.filter((j) => j.state === "done").map((j) => j.date));
+  jobs = list;
+  for (const j of jobs) {
+    if (j.state !== "done" || before.has(j.date)) continue;
+    if (j.date === today) partial[j.date] = Math.floor((j.finished || Date.now()) / 1000);
+    else { delete partial[j.date]; makeable = makeable.filter((d) => d !== j.date); }
+    if (!days.includes(j.date)) {
+      days.push(j.date); days.sort();
+      steps.prev = days.filter((d) => d < date).at(-1); steps.next = days.find((d) => d > date);
+      updateSteps();
+    }
+  }
+  drawJobs();
+  if (!calendar.hidden) drawCalendar();
+}
+async function startJob(day) {
+  try {
+    const response = await fetch("/api/make", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ date: day }) });
+    if (!response.ok) throw new Error(await response.text());
+  } catch (error) {
+    jobs = [{ date: day, state: "failed", error: String(error.message || error), sources: {}, finished: Date.now() }].concat(jobs.filter((j) => j.date !== day));
+    drawJobs();
+  }
+}
+jobsBar.addEventListener("click", (event) => {
+  const retry = event.target.closest("[data-retry]");
+  if (retry) { startJob(retry.dataset.retry); return; }
+  const dismiss = event.target.closest("[data-dismiss]");
+  if (!dismiss) return;
+  dismissed.add(dismiss.dataset.dismiss);
+  try { sessionStorage.setItem("digest-dismissed", JSON.stringify([...dismissed])); } catch {}
+  drawJobs();
+});
+setInterval(() => { if (jobs.some((j) => j.state === "running")) drawJobs(); }, 1000);
+if (location.protocol === "http:" || location.protocol === "https:") {
+  fetch("/api/days").then((response) => (response.ok ? response.json() : null)).then((info) => {
+    if (!info) return;
+    makeable = info.archived; madeBy = info.by; today = info.today; partial = info.partial || partial;
+    // this page, made before its day was over: make it again (so far, or whole now that it's over)
+    const remake = document.querySelector(".remake");
+    if (remake && info.jobs) {
+      remake.textContent = date === today ? "Make it again" : "Make the whole day";
+      remake.hidden = false;
+      remake.addEventListener("click", () => startJob(date));
+    }
+    for (const d of info.made) if (!days.includes(d)) days.push(d);
+    days.sort();
+    steps.prev = days.filter((d) => d < date).at(-1); steps.next = days.find((d) => d > date);
+    updateSteps();
+    jobsChanged(info.jobs);
+    const events = new EventSource("/api/events");
+    events.onmessage = (event) => { try { jobsChanged(JSON.parse(event.data).jobs); } catch {} };
+  }).catch(() => {});
+}
+
+let saved = null;
+try { saved = localStorage.getItem("digest-tab"); } catch {}
+show(location.hash.slice(1) || saved, false);
+for (const t of tabs) t.addEventListener("click", (event) => {
+  event.preventDefault(); show(t.dataset.tab, true); history.replaceState(null, "", "#" + t.dataset.tab); scrollTo(0, 0);
 });
 `;

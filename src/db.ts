@@ -60,6 +60,8 @@ CREATE TABLE IF NOT EXISTS meta (
 export function openDb(file: string): Db {
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL");
+  // The daily timer and the server's "today so far" may both sync: one waits for the other's write.
+  db.exec("PRAGMA busy_timeout = 30000");
   db.exec("PRAGMA synchronous = NORMAL");
   const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
   if (version < VERSION) {

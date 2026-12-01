@@ -10,7 +10,10 @@
     "start": "node app/sync.ts",
     "sync": "node app/sync.ts",
     "digest": "node app/digest.ts",
-    "chat": "node app/chat.ts"
+    "chat": "node app/chat.ts",
+    "serve": "node app/serve.ts",
+    "daily": "node app/daily.ts",
+    "timer": "node tools/timer.ts"
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "^0.113.0",

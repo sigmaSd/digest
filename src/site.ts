@@ -1,0 +1,215 @@
+// What the local server (app/serve.ts) answers: the day pages, the list of days, making a missing day with
+// its progress (src/jobs.ts), and the chat's routes (acp-chat's chatServer):
+//
+//   GET  /api/days     {made, archived, partial, today, by, jobs}: the days with a page, the earlier days the
+//                      archive has that could be made (or made whole: partial ones), when each partial day
+//                      was made, today, who would write them, the jobs
+//   POST /api/make     {date} → the job (202): make that day, or today so far (the server syncs first)
+//   GET  /api/events   the jobs, as server-sent events, each time one moves on
+//
+// The chat and the jobs drive your own agents on your subscriptions, so only you get in:
+//
+// - Only this machine: the server listens on 127.0.0.1, and a request must name it (Host 127.0.0.1:<port>
+//   or localhost:<port>), so a web page can't reach it through a domain pointed at 127.0.0.1.
+// - Only your browser: the address the server prints carries a token; opening it sets a cookie (HttpOnly,
+//   SameSite=Strict) that every later request needs. Other sites' pages never send it.
+// - Only this page's own posts: a POST must come from the same origin (and the chat routes want JSON).
+
+import { timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { daysScript, landingPage, listDays, partialDays } from "./days.ts";
+import type { Jobs } from "./jobs.ts";
+
+export type SiteOptions = {
+  /** data/digests: a folder per day. */
+  folder: string;
+  token: string;
+  port: number;
+  /** The chat's routes: null when the request isn't one of them. */
+  chat: (request: Request) => Promise<Response | null>;
+  /** Making missing days; without it, there's no /api/make. */
+  jobs?: Jobs;
+  /** The days the archive has posts for (YYYY-MM-DD). */
+  archived?: () => string[];
+  /** Who makes them, for the page: "Claude · sonnet · effort low". */
+  by?: string;
+  /** Today, local (tests set it). */
+  today?: () => string;
+};
+
+const COOKIE = "digest-token";
+
+const HEADERS = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  // The pages carry their own script and styles inline; nothing loads from elsewhere and nothing frames them.
+  "content-security-policy":
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
+};
+
+export function site(options: SiteOptions): (request: Request) => Promise<Response> {
+  const hosts = new Set([`127.0.0.1:${options.port}`, `localhost:${options.port}`]);
+  const expected = Buffer.from(options.token);
+
+  return async (request) => {
+    const url = new URL(request.url);
+    const host = request.headers.get("host") ?? "";
+    if (!hosts.has(host)) return text(403, "This server only answers on its own address.");
+
+    const given = url.searchParams.get("token");
+    if (given !== null) {
+      if (!same(given))
+        return text(403, "That token isn't this server's: use the address `pnpm serve` printed.");
+      url.searchParams.delete("token");
+      return new Response(null, {
+        status: 303,
+        headers: {
+          location: url.pathname + url.search,
+          "set-cookie": `${COOKIE}=${options.token}; Path=/; HttpOnly; SameSite=Strict`,
+        },
+      });
+    }
+    if (!same(cookie(request, COOKIE) ?? "")) {
+      return text(403, "Open the address `pnpm serve` printed (it ends with ?token=…) to use this browser.");
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      const origin = request.headers.get("origin");
+      if (origin !== null && origin !== `http://${host}`) return text(403, "Not from this page.");
+    }
+
+    const chat = await options.chat(request);
+    if (chat) return chat;
+    if (url.pathname.startsWith("/api/")) return api(request, url.pathname);
+    if (request.method !== "GET" && request.method !== "HEAD") return text(405, "Only GET here.");
+
+    const days = listDays(options.folder);
+    const path = url.pathname;
+    if (path === "/") {
+      const latest = days.at(-1);
+      return latest ? redirect(`/${latest}/index.html`) : page(landingPage(days));
+    }
+    if (path === "/index.html") return page(landingPage(days));
+    if (path === "/days.js") {
+      return new Response(daysScript(days, partialDays(options.folder)), {
+        headers: {
+          ...HEADERS,
+          "content-type": "text/javascript; charset=utf-8",
+          "cache-control": "no-cache",
+        },
+      });
+    }
+    const day = /^\/(\d{4}-\d{2}-\d{2})\/(index\.html)?$/.exec(path);
+    if (day) {
+      if (!day[2]) return redirect(`/${day[1]}/index.html`);
+      const file = join(options.folder, day[1]!, "index.html");
+      if (existsSync(file)) return page(readFileSync(file, "utf8"));
+      return text(404, `No digest for ${day[1]}: make it with \`pnpm digest -- --date ${day[1]}\`.`);
+    }
+    return text(404, "Nothing here.");
+  };
+
+  async function api(request: Request, path: string): Promise<Response> {
+    const today = (options.today ?? localToday)();
+    const made = listDays(options.folder);
+    const partial = partialDays(options.folder);
+    // A day can be made once it's over, if the archive has it, and made whole if it was made partial.
+    const makeable = () =>
+      (options.archived?.() ?? []).filter((day) => day < today && (!made.includes(day) || day in partial));
+    if (path === "/api/days" && request.method === "GET") {
+      return Response.json(
+        {
+          made,
+          archived: makeable(),
+          partial,
+          today,
+          by: options.by ?? "",
+          jobs: options.jobs?.list() ?? [],
+        },
+        { headers: { "cache-control": "no-store" } },
+      );
+    }
+    if (path === "/api/make" && request.method === "POST") {
+      if (!options.jobs) return text(404, "Making days isn't on here.");
+      if (!(request.headers.get("content-type") ?? "").startsWith("application/json"))
+        return text(415, "Send JSON.");
+      let date = "";
+      try {
+        const asked = ((await request.json()) as { date?: unknown }).date;
+        if (typeof asked === "string") date = asked;
+      } catch {
+        // not JSON: refused below
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return text(400, 'Which day? {"date": "YYYY-MM-DD"}');
+      if (date > today) return text(400, `${date} hasn't come yet.`);
+      // today: made so far
+      if (date < today && !made.includes(date) && !makeable().includes(date)) {
+        return text(400, `The archive has nothing for ${date}.`);
+      }
+      return Response.json(options.jobs.make(date), { status: 202 });
+    }
+    if (path === "/api/events" && request.method === "GET") {
+      const jobs = options.jobs;
+      if (!jobs) return text(404, "Making days isn't on here.");
+      const encoder = new TextEncoder();
+      let stop = () => {};
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const send = (list: unknown) => {
+            try {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ jobs: list })}\n\n`));
+            } catch {
+              stop(); // the page went away
+            }
+          };
+          send(jobs.list());
+          stop = jobs.watch(send);
+        },
+        cancel() {
+          stop();
+        },
+      });
+      return new Response(stream, {
+        headers: { ...HEADERS, "content-type": "text/event-stream", "cache-control": "no-store" },
+      });
+    }
+    return text(404, "Nothing here.");
+  }
+
+  function same(token: string): boolean {
+    const candidate = Buffer.from(token);
+    return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+  }
+}
+
+function localToday(): string {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join("-");
+}
+
+function cookie(request: Request, name: string): string | null {
+  for (const part of (request.headers.get("cookie") ?? "").split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) return value.join("=");
+  }
+  return null;
+}
+
+function page(html: string): Response {
+  return new Response(html, {
+    headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" },
+  });
+}
+
+function text(status: number, message: string): Response {
+  return new Response(`${message}\n`, {
+    status,
+    headers: { ...HEADERS, "content-type": "text/plain; charset=utf-8" },
+  });
+}
+
+function redirect(location: string): Response {
+  return new Response(null, { status: 302, headers: { location } });
+}
