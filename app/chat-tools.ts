@@ -21,9 +21,13 @@ const MAX_ROWS = 200;
 function thread(ref: string): string {
   const [source, id] = ref.split("/");
   if (!source || !id) throw new Error(`a ref looks like hn/50646108 or localllama/1y9gsrf, not "${ref}"`);
-  const post = db.prepare("SELECT * FROM posts WHERE source = ? AND id = ?").get(source, id) as Post | undefined;
+  const post = db.prepare("SELECT * FROM posts WHERE source = ? AND id = ?").get(source, id) as
+    | Post
+    | undefined;
   if (!post) throw new Error(`no thread ${ref} in the archive`);
-  const comments = db.prepare("SELECT * FROM comments WHERE source = ? AND post_id = ?").all(source, id) as Comment[];
+  const comments = db
+    .prepare("SELECT * FROM comments WHERE source = ? AND post_id = ?")
+    .all(source, id) as Comment[];
   const picked = bestComments({ ...post, source } as Thread, comments, 12);
   const lines = [
     `[${ref}] ${post.title}`,
@@ -53,7 +57,9 @@ function day(date: string, source: string): string {
   const threads = threadsOfDay(db, source, dayOf(date)).slice(0, 60);
   if (threads.length === 0) return `Nothing archived for ${source} on ${date}.`;
   return threads
-    .map((t) => `[${t.ref}] ${t.title} — ${t.score} points, ${t.comments} comments${t.url ? ` — ${t.url}` : ""}`)
+    .map(
+      (t) => `[${t.ref}] ${t.title} — ${t.score} points, ${t.comments} comments${t.url ? ` — ${t.url}` : ""}`,
+    )
     .join("\n");
 }
 

@@ -97,9 +97,7 @@ function renderSource(source: SourcePage): string {
 
   let body: string;
   if (source.summary) {
-    const highlights = source.summary.highlights
-      .map((line) => `<li>${prose(line, context)}</li>`)
-      .join("");
+    const highlights = source.summary.highlights.map((line) => `<li>${prose(line, context)}</li>`).join("");
     body = `<ul class="highlights">${highlights}</ul>
 ${source.summary.sections
   .map(
@@ -170,7 +168,14 @@ function prose(text: string, context: Context): string {
     const last = parts.at(-1);
     const beforeLast = parts.at(-2);
     if ("refs" in part && last && "refs" in last) last.refs.push(...part.refs);
-    else if ("refs" in part && last && "text" in last && !last.text.trim() && beforeLast && "refs" in beforeLast) {
+    else if (
+      "refs" in part &&
+      last &&
+      "text" in last &&
+      !last.text.trim() &&
+      beforeLast &&
+      "refs" in beforeLast
+    ) {
       parts.pop();
       beforeLast.refs.push(...part.refs);
     } else parts.push(part);
@@ -238,7 +243,9 @@ function domainOf(url: string): string {
 }
 
 function inline(html: string): string {
-  return html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>");
+  return html
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>");
 }
 
 export function escape(text: string): string {

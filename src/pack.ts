@@ -50,7 +50,9 @@ export function dayOf(date: string): Day {
 /** Yesterday's local date, as `YYYY-MM-DD`. */
 export function yesterday(now = new Date()): string {
   const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join("-");
 }
 
 /** Every post of the day from one source, most active first. */
@@ -103,7 +105,9 @@ export function bestComments(thread: Thread, comments: Comment[], count: number)
   const best = (list: Comment[]): Comment[] =>
     list
       .filter(worthReading)
-      .toSorted((a, b) => (b.score ?? 0) - (a.score ?? 0) || size(b.id) - size(a.id) || a.created_utc - b.created_utc);
+      .toSorted(
+        (a, b) => (b.score ?? 0) - (a.score ?? 0) || size(b.id) - size(a.id) || a.created_utc - b.created_utc,
+      );
 
   return best(children.get(null) ?? [])
     .slice(0, count)

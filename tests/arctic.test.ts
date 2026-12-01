@@ -30,7 +30,8 @@ test("posts: pages walk forward and stop at the first empty answer", async () =>
   });
 
   const ids: string[] = [];
-  for await (const page of client.posts({ after: 100, before: 200 })) ids.push(...page.map((post) => post.id));
+  for await (const page of client.posts({ after: 100, before: 200 }))
+    ids.push(...page.map((post) => post.id));
 
   expect(ids).toEqual(["a", "b", "c"]);
   expect(calls.map((url) => url.searchParams.get("after"))).toEqual(["100", "120", "130"]);

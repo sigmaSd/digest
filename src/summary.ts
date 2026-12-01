@@ -12,7 +12,8 @@ export type Section = { title: string; items: Item[] };
 export type Summary = { highlights: string[]; sections: Section[] };
 
 /** Everything inside square brackets that looks like a ref (several may share brackets). */
-const BRACKETS = /\[([a-z]+\/[A-Za-z0-9]+(?:\/[A-Za-z0-9]+)?(?:\s*[,;]\s*[a-z]+\/[A-Za-z0-9]+(?:\/[A-Za-z0-9]+)?)*)\]/g;
+const BRACKETS =
+  /\[([a-z]+\/[A-Za-z0-9]+(?:\/[A-Za-z0-9]+)?(?:\s*[,;]\s*[a-z]+\/[A-Za-z0-9]+(?:\/[A-Za-z0-9]+)?)*)\]/g;
 
 /** The refs cited in a piece of text, in order. */
 export function citedRefs(text: string): string[] {
@@ -56,7 +57,9 @@ export function parseSummary(answer: string): Summary {
       ? [value.lede]
       : null;
   if (highlights === null || !Array.isArray(value.sections)) {
-    throw new Error(`the answer isn't a summary (needs "highlights" and "sections"): ${answer.slice(0, 300)}`);
+    throw new Error(
+      `the answer isn't a summary (needs "highlights" and "sections"): ${answer.slice(0, 300)}`,
+    );
   }
   type RawItem = { headline?: unknown; gist?: unknown; detail?: unknown; text?: unknown; threads?: unknown };
   type RawSection = { title?: unknown; items?: unknown };

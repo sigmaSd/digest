@@ -20,7 +20,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_AGENT, runAgent } from "../src/agent.ts";
 import { openDb } from "../src/db.ts";
-import { candidates, dayOf, packText, threadsOfDay, yesterday, type Day, type PackOptions } from "../src/pack.ts";
+import {
+  candidates,
+  dayOf,
+  packText,
+  threadsOfDay,
+  yesterday,
+  type Day,
+  type PackOptions,
+} from "../src/pack.ts";
 import { renderPage, type SourcePage } from "../src/render.ts";
 import { coveredThreads, parseSummary, unknownRefs, type Summary } from "../src/summary.ts";
 
@@ -95,7 +103,8 @@ async function buildSource(name: string, setup: SourceSetup, day: Day): Promise<
       );
     }
   }
-  if (threads.length === 0) notes.push("The archive has nothing for this day: run the sync first (pnpm start).");
+  if (threads.length === 0)
+    notes.push("The archive has nothing for this day: run the sync first (pnpm start).");
 
   const page: SourcePage = {
     name,

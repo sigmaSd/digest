@@ -4,7 +4,16 @@
 
 import { expect, test } from "vite-plus/test";
 import { openDb, upsertComments, upsertPosts } from "../src/db.ts";
-import { bestComments, candidates, clip, dayOf, packText, threadsOfDay, yesterday, type Thread } from "../src/pack.ts";
+import {
+  bestComments,
+  candidates,
+  clip,
+  dayOf,
+  packText,
+  threadsOfDay,
+  yesterday,
+  type Thread,
+} from "../src/pack.ts";
 import { mask } from "../src/profanity.ts";
 import { renderPage, type SourcePage } from "../src/render.ts";
 import type { Comment, Post } from "../src/source.ts";
@@ -27,7 +36,12 @@ function post(id: string, score: number, overrides: Partial<Post> = {}): Post {
   };
 }
 
-function comment(id: string, postId: string, parent: string | null, overrides: Partial<Comment> = {}): Comment {
+function comment(
+  id: string,
+  postId: string,
+  parent: string | null,
+  overrides: Partial<Comment> = {},
+): Comment {
   return {
     id,
     post_id: postId,
@@ -50,7 +64,12 @@ test("day: local midnight to midnight, and yesterday is the day before", () => {
 test("ranking: points plus the comments in the archive, only that day, most active first", () => {
   const db = openDb(":memory:");
   upsertPosts(db, "hn", [post("a", 50), post("b", 10), post("old", 999, { created_utc: day.from - 10 })], 1);
-  upsertComments(db, "hn", Array.from({ length: 60 }, (_, n) => comment(`c${n}`, "b", null)), 1);
+  upsertComments(
+    db,
+    "hn",
+    Array.from({ length: 60 }, (_, n) => comment(`c${n}`, "b", null)),
+    1,
+  );
   upsertPosts(db, "localllama", [post("a", 5000)], 1);
 
   const threads = threadsOfDay(db, "hn", day);
@@ -124,17 +143,27 @@ test("summary: the first format (lede, one text per item) still reads, split at 
   const summary = parseSummary(
     JSON.stringify({
       lede: "Big [hn/1].",
-      sections: [{ title: "T", items: [{ headline: "H", text: "First one [hn/1]. Then more [hn/1/2].", threads: [] }] }],
+      sections: [
+        {
+          title: "T",
+          items: [{ headline: "H", text: "First one [hn/1]. Then more [hn/1/2].", threads: [] }],
+        },
+      ],
     }),
   );
 
   expect(summary.highlights).toEqual(["Big [hn/1]."]);
-  expect(summary.sections[0]!.items[0]).toMatchObject({ gist: "First one [hn/1].", detail: "Then more [hn/1/2]." });
+  expect(summary.sections[0]!.items[0]).toMatchObject({
+    gist: "First one [hn/1].",
+    detail: "Then more [hn/1/2].",
+  });
 });
 
 test("profanity: swear words are masked, names and ordinary words are not", () => {
   expect(mask("Holy shit, WTF is this bullshit")).toBe("Holy s***, W** is this b*******");
-  expect(mask("Philip K. Dick in Scunthorpe, assessing a class")).toBe("Philip K. Dick in Scunthorpe, assessing a class");
+  expect(mask("Philip K. Dick in Scunthorpe, assessing a class")).toBe(
+    "Philip K. Dick in Scunthorpe, assessing a class",
+  );
 });
 
 test("page: facts come from the archive, citations link, unknown refs show, text is escaped and masked", () => {
@@ -149,7 +178,14 @@ test("page: facts come from the archive, citations link, unknown refs show, text
       sections: [
         {
           title: "Things",
-          items: [{ headline: "It", gist: "People **agree** [hn/1/11] <script> [hn/7].", detail: "", threads: ["hn/1"] }],
+          items: [
+            {
+              headline: "It",
+              gist: "People **agree** [hn/1/11] <script> [hn/7].",
+              detail: "",
+              threads: ["hn/1"],
+            },
+          ],
         },
       ],
     }),

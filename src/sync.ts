@@ -39,7 +39,11 @@ export async function sync(options: SyncOptions): Promise<Report> {
   const started = Date.now();
 
   const postFrom = startFrom(getMeta(db, `${source.name}:posts_through`), now - days * 86400, now - refresh);
-  const commentFrom = startFrom(getMeta(db, `${source.name}:comments_through`), now - days * 86400, now - refresh);
+  const commentFrom = startFrom(
+    getMeta(db, `${source.name}:comments_through`),
+    now - days * 86400,
+    now - refresh,
+  );
 
   let postsSeen = 0;
   let postsNew = 0;

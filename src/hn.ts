@@ -33,7 +33,12 @@ const STORY_FIELDS = "objectID,created_at_i,author,title,url,story_text,points,n
 const COMMENT_FIELDS = "objectID,created_at_i,author,story_id,parent_id,comment_text";
 
 /** HN's own tags for the kinds of post that get a label. */
-const FLAIRS: Record<string, string> = { ask_hn: "Ask HN", show_hn: "Show HN", launch_hn: "Launch HN", poll: "Poll" };
+const FLAIRS: Record<string, string> = {
+  ask_hn: "Ask HN",
+  show_hn: "Show HN",
+  launch_hn: "Launch HN",
+  poll: "Poll",
+};
 
 export type HnOptions = ClientOptions & {
   /** Window sizes in seconds; tests make them small. */
@@ -59,13 +64,23 @@ export class HnClient implements Source {
   }
 
   async *posts(range: Range): AsyncGenerator<Post[]> {
-    for await (const hits of this.#windows<StoryHit>("(story,poll)", STORY_FIELDS, range, this.#storyWindow)) {
+    for await (const hits of this.#windows<StoryHit>(
+      "(story,poll)",
+      STORY_FIELDS,
+      range,
+      this.#storyWindow,
+    )) {
       yield hits.map(toPost);
     }
   }
 
   async *comments(range: Range): AsyncGenerator<Comment[]> {
-    for await (const hits of this.#windows<CommentHit>("comment", COMMENT_FIELDS, range, this.#commentWindow)) {
+    for await (const hits of this.#windows<CommentHit>(
+      "comment",
+      COMMENT_FIELDS,
+      range,
+      this.#commentWindow,
+    )) {
       yield hits.filter((hit) => hit.story_id != null).map(toComment);
     }
   }
@@ -84,7 +99,12 @@ export class HnClient implements Source {
     return posts;
   }
 
-  async *#windows<T extends Hit>(tags: string, fields: string, range: Range, window: number): AsyncGenerator<T[]> {
+  async *#windows<T extends Hit>(
+    tags: string,
+    fields: string,
+    range: Range,
+    window: number,
+  ): AsyncGenerator<T[]> {
     let start = range.after;
     let size = window;
     while (start < range.before) {

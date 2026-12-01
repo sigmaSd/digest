@@ -8,7 +8,12 @@ import { spawn } from "node:child_process";
 export const DEFAULT_AGENT = "claude -p";
 
 /** Runs `command` through the shell with the prompt; resolves with its standard output. */
-export function runAgent(command: string, prompt: string, promptFile: string, timeoutMs = 15 * 60_000): Promise<string> {
+export function runAgent(
+  command: string,
+  prompt: string,
+  promptFile: string,
+  timeoutMs = 15 * 60_000,
+): Promise<string> {
   const usesFile = command.includes("{file}");
   const line = usesFile ? command.replaceAll("{file}", quote(promptFile)) : command;
   return new Promise((resolve, reject) => {

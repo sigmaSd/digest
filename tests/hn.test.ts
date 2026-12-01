@@ -21,7 +21,14 @@ function fakeAlgolia(items: Record<string, unknown>[], calls: URL[], page = 1000
 }
 
 function story(id: number, created: number, extra: Record<string, unknown> = {}) {
-  return { objectID: String(id), created_at_i: created, title: `story ${id}`, points: 10, num_comments: 2, ...extra };
+  return {
+    objectID: String(id),
+    created_at_i: created,
+    title: `story ${id}`,
+    points: 10,
+    num_comments: 2,
+    ...extra,
+  };
 }
 
 test("hn posts: windows walk oldest first and each comes back sorted oldest first", async () => {
@@ -119,7 +126,9 @@ test("html: paragraphs, entities, emphasis and code become plain text", () => {
   expect(htmlToText("It&#x27;s <i>fine</i><p>Next &quot;one&quot; &lt;3")).toBe(
     'It\'s *fine*\n\nNext "one" <3',
   );
-  expect(htmlToText("See:<p><pre><code>  a &lt; b\n</code></pre>Done")).toBe("See:\n\n```\n  a < b\n```\n\nDone");
+  expect(htmlToText("See:<p><pre><code>  a &lt; b\n</code></pre>Done")).toBe(
+    "See:\n\n```\n  a < b\n```\n\nDone",
+  );
 });
 
 test("html: a link HN shortened is the URL; a link with its own words keeps both", () => {

@@ -26,7 +26,9 @@ for (let index = 0; index < argv.length; index++) {
   else if (flag === "--date") options.date = value!;
   else if (flag === "--db") options.db = value!;
   else {
-    console.error(`usage: node app/chat.ts [--agent ${Object.keys(AGENTS).join("|")}] [--ref hn/123] [--date YYYY-MM-DD]`);
+    console.error(
+      `usage: node app/chat.ts [--agent ${Object.keys(AGENTS).join("|")}] [--ref hn/123] [--date YYYY-MM-DD]`,
+    );
     process.exit(1);
   }
 }
@@ -83,9 +85,9 @@ async function ask(text: string): Promise<void> {
       else if (event.type === "tool" && event.title && !shown.has(event.id)) {
         shown.add(event.id);
         process.stderr.write(`\n  · ${event.title}\n`);
-      }
-      else if (event.type === "refused") process.stderr.write(`\n  · refused: ${event.title}\n`);
-      else if (event.type === "end" && event.stopReason !== "end_turn") process.stderr.write(`\n(${event.stopReason})`);
+      } else if (event.type === "refused") process.stderr.write(`\n  · refused: ${event.title}\n`);
+      else if (event.type === "end" && event.stopReason !== "end_turn")
+        process.stderr.write(`\n(${event.stopReason})`);
     }
   } catch (error) {
     process.stderr.write(`\n${(error as Error).message}`);
