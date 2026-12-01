@@ -375,6 +375,9 @@ h1 { font-size: 1.1rem; margin: 0; letter-spacing: -.01em; }
 .tab { text-decoration: none; font-size: .88rem; padding: .25rem .8rem; border-radius: 999px; color: var(--muted); }
 .tab[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .source { padding: 1.25rem 0 1rem; scroll-margin-top: 4rem; }
+main { transition: opacity .16s ease; }
+main.leaving { opacity: .4; }
+main.entering { opacity: 0; transition: none; }
 .stats { margin: 0 0 .6rem; font-size: .8rem; color: var(--muted); }
 .partial { margin: 1.1rem 0 0; padding: .55rem .8rem; font-size: .88rem; border: 1px dashed var(--accent);
   border-radius: 10px; background: var(--accent-soft); }
@@ -455,8 +458,9 @@ footer { font-size: .8rem; color: var(--muted); padding: 1.5rem 0 3rem; border-t
 // - Chat: only when the page comes from the local server (`pnpm serve`, app/serve.ts), which answers
 //   /chat/agents and serves acp-chat's <acp-chat> element. Opened from disk, none of it shows.
 const SCRIPT = `
-const sources = [...document.querySelectorAll(".source")];
-const tabs = [...document.querySelectorAll(".tab")];
+// the day shown: its sources and tabs (switching days in place swaps them, see goTo)
+let sources = [...document.querySelectorAll(".source")];
+let tabs = [...document.querySelectorAll(".tab")];
 let current = sources[0].dataset.source;
 function show(name, remember) {
   if (!sources.some((s) => s.dataset.source === name)) name = sources[0].dataset.source;
@@ -481,10 +485,12 @@ document.addEventListener("click", async (event) => {
   setTimeout(() => { button.textContent = "copy ref"; button.classList.remove("done"); }, 1500);
 });
 
-const date = document.documentElement.dataset.date;
+let date = document.documentElement.dataset.date;
 const days = Array.isArray(window.DIGEST_DAYS) ? [...window.DIGEST_DAYS] : [];
 if (!days.includes(date)) { days.push(date); days.sort(); }
-const steps = { prev: days.filter((d) => d < date).at(-1), next: days.find((d) => d > date) };
+const steps = {};
+function findSteps() { steps.prev = days.filter((d) => d < date).at(-1); steps.next = days.find((d) => d > date); }
+findSteps();
 const dayUrl = (day) => "../" + day + "/index.html#" + current;
 function updateSteps() {
   for (const link of document.querySelectorAll(".step")) {
@@ -498,7 +504,7 @@ document.addEventListener("keydown", (event) => {
   if (event.target.closest("input, textarea, select, [contenteditable], acp-chat")) return;
   if (event.key === "Escape") { openCalendar(false); return; }
   const day = event.key === "ArrowLeft" ? steps.prev : event.key === "ArrowRight" ? steps.next : null;
-  if (day) location.href = dayUrl(day);
+  if (day) goTo(day, true);
 });
 
 const nav = document.querySelector(".days");
@@ -694,7 +700,7 @@ function jobsChanged(list) {
     else { delete partial[j.date]; makeable = makeable.filter((d) => d !== j.date); }
     if (!days.includes(j.date)) {
       days.push(j.date); days.sort();
-      steps.prev = days.filter((d) => d < date).at(-1); steps.next = days.find((d) => d > date);
+      findSteps();
       updateSteps();
     }
   }
@@ -724,16 +730,11 @@ if (location.protocol === "http:" || location.protocol === "https:") {
   fetch("/api/days").then((response) => (response.ok ? response.json() : null)).then((info) => {
     if (!info) return;
     makeable = info.archived; madeBy = info.by; today = info.today; partial = info.partial || partial;
-    // this page, made before its day was over: make it again (so far, or whole now that it's over)
-    const remake = document.querySelector(".remake");
-    if (remake && info.jobs) {
-      remake.textContent = date === today ? "Make it again" : "Make the whole day";
-      remake.hidden = false;
-      remake.addEventListener("click", () => startJob(date));
-    }
+    canMake = Boolean(info.jobs);
+    showRemake();
     for (const d of info.made) if (!days.includes(d)) days.push(d);
     days.sort();
-    steps.prev = days.filter((d) => d < date).at(-1); steps.next = days.find((d) => d > date);
+    findSteps();
     updateSteps();
     jobsChanged(info.jobs);
     const events = new EventSource("/api/events");
@@ -741,10 +742,82 @@ if (location.protocol === "http:" || location.protocol === "https:") {
   }).catch(() => {});
 }
 
+// A day made before it was over: make it again (so far, or whole now that it's over), when the server can.
+let canMake = false;
+function showRemake() {
+  const remake = document.querySelector(".remake");
+  if (!remake || !canMake) return;
+  remake.textContent = date === today ? "Make it again" : "Make the whole day";
+  remake.hidden = false;
+}
+document.addEventListener("click", (event) => {
+  if (event.target.closest(".remake")) startJob(date);
+});
+
+// Switching days in place, when served: the other day's page is fetched and its content swapped in, with a
+// short fade; the header, the calendar, the jobs and the chat (still answering, if it was) stay. The address
+// follows, so Back and Forward work. Opened from disk (no fetch there), a day is a page load as before.
+const served = location.protocol === "http:" || location.protocol === "https:";
+let going = 0;
+async function goTo(day, push) {
+  if (!served) { location.href = dayUrl(day); return; }
+  const url = new URL("../" + day + "/index.html", location.href);
+  const mine = ++going;
+  const main = document.querySelector("main");
+  main.classList.add("leaving");
+  openCalendar(false);
+  let page = null;
+  try {
+    const response = await fetch(url);
+    if (response.ok) page = new DOMParser().parseFromString(await response.text(), "text/html");
+  } catch {}
+  if (mine !== going) return; // another day was asked for meanwhile
+  const next = page && page.querySelector("main");
+  if (!next) { location.href = url.href + "#" + current; return; }
+  date = page.documentElement.dataset.date;
+  document.documentElement.dataset.date = date;
+  document.title = page.title;
+  pick.textContent = page.querySelector(".pick").textContent;
+  document.querySelector(".tabs").innerHTML = page.querySelector(".tabs").innerHTML;
+  document.querySelector(".ask-day").dataset.context = page.querySelector(".ask-day").dataset.context;
+  next.classList.add("entering");
+  main.replaceWith(next);
+  setTimeout(() => next.classList.remove("entering"), 20);
+  sources = [...document.querySelectorAll(".source")];
+  tabs = [...document.querySelectorAll(".tab")];
+  if (!days.includes(date)) { days.push(date); days.sort(); }
+  findSteps();
+  show(current, false);
+  showRemake();
+  if (chat) for (const button of document.querySelectorAll(".ask")) button.hidden = false;
+  if (push) history.pushState(null, "", url.pathname + "#" + current);
+  else history.replaceState(null, "", url.pathname + "#" + current);
+  scrollTo(0, 0);
+}
+// links to a day (the arrows, the calendar, "open it"): in place; a click with a modifier still opens a tab
+document.addEventListener("click", (event) => {
+  if (!served || event.defaultPrevented || event.button !== 0) return;
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest("a[href]");
+  if (!link) return;
+  const url = new URL(link.getAttribute("href"), location.href);
+  const day = /^\\/(\\d{4}-\\d{2}-\\d{2})\\/index\\.html$/.exec(url.pathname);
+  if (url.origin !== location.origin || !day) return;
+  event.preventDefault();
+  if (day[1] !== date) goTo(day[1], true);
+});
+window.addEventListener("popstate", () => {
+  const day = /\\/(\\d{4}-\\d{2}-\\d{2})\\/index\\.html$/.exec(location.pathname);
+  if (day && day[1] !== date) goTo(day[1], false);
+  else show(location.hash.slice(1), false);
+});
+
 let saved = null;
 try { saved = localStorage.getItem("digest-tab"); } catch {}
 show(location.hash.slice(1) || saved, false);
-for (const t of tabs) t.addEventListener("click", (event) => {
+document.addEventListener("click", (event) => {
+  const t = event.target.closest(".tab");
+  if (!t) return;
   event.preventDefault(); show(t.dataset.tab, true); history.replaceState(null, "", "#" + t.dataset.tab); scrollTo(0, 0);
 });
 `;
