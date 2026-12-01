@@ -2,7 +2,7 @@
 //   vp check   format (Oxfmt), lint (Oxlint) and type-check (TypeScript 7) — at commit (.vite-hooks/pre-commit)
 //   vp lint    lint and type-check, no formatting: while editing
 //   vp test    the tests (Vitest), tests/*.test.ts
-//   vp pack    the CLI, one file → dist/app/ (not needed to run from source: `node app/main.ts`)
+//   vp pack    the two commands, one file each → dist/app/ (not needed to run from source: `node app/sync.ts`)
 
 import { defineConfig } from "vite-plus";
 
@@ -21,7 +21,7 @@ export default defineConfig({
     include: ["tests/*.test.ts"],
   },
   pack: {
-    entry: { digest: "app/main.ts" },
+    entry: { sync: "app/sync.ts", digest: "app/digest.ts" },
     outDir: "dist/app",
     format: "esm",
     platform: "node",

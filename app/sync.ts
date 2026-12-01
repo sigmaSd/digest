@@ -1,4 +1,4 @@
-// Entry point: `node app/main.ts` (or `pnpm start`). Syncs every source into one archive, one after the
+// `node app/sync.ts` (or `pnpm start`). Syncs every source into one archive, one after the
 // other; a source that fails is reported and the others still run.
 //
 //   --source hn          only this source (repeatable): localllama, hn
@@ -102,7 +102,7 @@ function parseArgs(argv: string[]): typeof defaults {
 
 function printHelp(): void {
   console.log(
-    `usage: node app/main.ts [--source ${Object.keys(SOURCES).join("|")}]… [--days 7] [--refresh-hours 36]\n` +
+    `usage: node app/sync.ts [--source ${Object.keys(SOURCES).join("|")}]… [--days 7] [--refresh-hours 36]\n` +
       `                        [--db data/digest.db] [--quiet]`,
   );
 }

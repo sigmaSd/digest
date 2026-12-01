@@ -7,8 +7,10 @@
   "author": "sigma",
   "type": "module",
   "scripts": {
-    "start": "node app/main.ts",
-    "sync": "node app/main.ts"
+    "start": "node app/sync.ts",
+    "sync": "node app/sync.ts",
+    "digest": "node app/digest.ts",
+    "chat": "node app/chat.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -18,5 +20,10 @@
   "engines": {
     "node": ">=24.11"
   },
-  "packageManager": "pnpm@12.23.0"
+  "packageManager": "pnpm@12.23.0",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "^0.113.0",
+    "@agentclientprotocol/codex-acp": "^2.12.1",
+    "acp-chat": "link:../acp-chat"
+  }
 }

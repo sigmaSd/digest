@@ -1,7 +1,61 @@
 # digest
 
-A daily digest of Hacker News and r/LocalLLaMA. It starts as a local SQLite archive of both: the first
-run reaches back a week, and every run after that adds only what is new.
+A daily digest of Hacker News and r/LocalLLaMA, one HTML page per day, written by whichever model you
+like from a local SQLite archive of both.
+
+```
+pnpm start                    # sync every source: first run 7 days back, then what's new + the last 36 h
+pnpm digest                   # yesterday's page → data/digests/<date>/index.html
+```
+
+## The digest
+
+Built to be trusted rather than just read:
+
+- **The model doesn't choose what's in it.** A day's threads (local midnight to midnight) are ranked by
+  points + comments in the archive, and the top ones (40 from HN, 30 from r/LocalLLaMA) go to the
+  model with their text and best comments. Everything else is listed under "Not in the digest", most
+  active first.
+- **Made to scan.** Each source is a tab: a few one-line highlights, then cards grouped by theme, each a
+  headline, one sentence and the main thread's numbers; "More" opens the detail and every thread.
+- **The model writes sentences, never facts.** It answers with JSON (highlights; sections of items with
+  a headline, a one-sentence gist, an optional detail and the threads covered) whose sentences cite refs
+  like `[hn/50646108]` (a thread) or `[hn/50646108/50647000]` (a comment). The page fills in every
+  title, point count, comment count and link from the archive. Each citation is a link to that thread
+  or comment, and hovering it shows the comment's start. A ref that wasn't in the pack is marked "?" and
+  listed.
+- **Any agent.** The app calls no model API; the summary is a command line that gets the prompt on
+  stdin, or as a file where the command says `{file}`:
+
+  ```
+  pnpm digest                                            # claude -p (the default)
+  pnpm digest -- --agent "claude -p --model sonnet"
+  pnpm digest -- --agent 'opencode run -f {file} "Follow the attached instructions."'
+  DIGEST_AGENT="…" pnpm digest                           # or set it once
+  ```
+
+- **Or no agent at all**: `--prepare-only` writes the prompts; give `<source>.prompt.md` to any model,
+  save its JSON answer as `<source>.json` beside it, then `--render-only`. `--render-only` also
+  re-renders a day without asking the model again.
+- **No profanity on the page**: the prompt asks for none, and common swear words in titles and quoted
+  comments are masked ("s***"). The archive keeps the originals.
+
+Each day's folder, `data/digests/<date>/`, keeps what the model was given (`<source>.prompt.md`), its
+raw answer (`<source>.answer.txt`), the parsed summary (`<source>.json`) and the page (`index.html`).
+The prompt is [prompts/digest.md](prompts/digest.md).
+
+| `pnpm digest -- …` | Default | Meaning |
+|---|---|---|
+| `--date YYYY-MM-DD` | yesterday | which local day |
+| `--source NAME` | all | only this source (repeatable) |
+| `--agent "COMMAND"` | `$DIGEST_AGENT`, else `claude -p` | what writes the summary |
+| `--prepare-only` / `--render-only` | | see above |
+| `--db PATH`, `--out DIR` | `data/digest.db`, `data/digests` | |
+
+To ask about an item, copy its ref ("copy ref" next to each thread) and ask an agent opened in this
+folder; the archive is plain SQLite, described below.
+
+## The archive
 
 ```
 pnpm start                    # every source: first run 7 days back, then the last 36 h again
@@ -9,13 +63,7 @@ pnpm start -- --source hn     # one source (localllama, hn)
 pnpm start -- --days 30       # a longer first backfill
 ```
 
-The plan, from here: rank each day's threads with plain arithmetic (no model deciding what's in), have
-any agent CLI (Claude Code, opencode…) summarise them into sections that cite post and comment ids,
-then render one HTML page per day with titles, scores and links filled in from the archive, so a model
-can never misquote a number. Chatting about an item is an agent opened in this folder, reading the
-archive.
-
-## Sources
+### Sources
 
 | Source | Key | Through | Volume |
 |---|---|---|---|
@@ -30,7 +78,7 @@ API. PullPush was the other candidate, but its archive stopped in October.
 aren't) and every comment. Algolia returns at most 1000 hits per query, newest first, so a range is read
 in time windows (6 h of stories, 1 h of comments) and a window holding more is halved until it fits.
 
-## What a run does
+### What a run does
 
 For each source, one after the other (a source that fails is reported; the others still run):
 
@@ -51,7 +99,7 @@ The high-water marks live in the `meta` table and move after each committed page
 backfill resumes where it stopped. A failed or rate-limited request is retried with backoff (honouring
 `X-RateLimit-Reset`), not dropped.
 
-## Options
+### Options
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -63,7 +111,7 @@ backfill resumes where it stopped. A failed or rate-limited request is retried w
 
 `data/` is gitignored.
 
-## What is stored
+### What is stored
 
 ```sql
 posts(source, id, created_utc, author, title, text, url, flair, score, num_comments, fetched_utc)
