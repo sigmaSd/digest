@@ -19,6 +19,19 @@ export type SyncOptions = {
   refreshHours?: number;
   now?: number;
   log?: (line: string) => void;
+  /** Each page read, for a progress bar (`pnpm serve`'s Sync). */
+  progress?: (step: SyncStep) => void;
+};
+
+/** Where a sync is: reading posts or comments from `since` to `until`, up to `through` so far. */
+export type SyncStep = {
+  source: string;
+  kind: "posts" | "comments";
+  since: number;
+  until: number;
+  through: number;
+  read: number;
+  fresh: number;
 };
 
 export type Report = {
@@ -53,6 +66,15 @@ export async function sync(options: SyncOptions): Promise<Report> {
     postsSeen += page.length;
     postsNew += upsertPosts(db, source.name, page, now);
     bump(db, `${source.name}:posts_through`, page[page.length - 1]!.created_utc);
+    options.progress?.({
+      source: source.label,
+      kind: "posts",
+      since: postFrom,
+      until: now,
+      through: page[page.length - 1]!.created_utc,
+      read: postsSeen,
+      fresh: postsNew,
+    });
     if (++pages % 10 === 0) log(`${source.label} posts: ${postsSeen} read, ${postsNew} new`);
   }
 
@@ -64,6 +86,15 @@ export async function sync(options: SyncOptions): Promise<Report> {
     commentsSeen += page.length;
     commentsNew += upsertComments(db, source.name, page, now);
     bump(db, `${source.name}:comments_through`, page[page.length - 1]!.created_utc);
+    options.progress?.({
+      source: source.label,
+      kind: "comments",
+      since: commentFrom,
+      until: now,
+      through: page[page.length - 1]!.created_utc,
+      read: commentsSeen,
+      fresh: commentsNew,
+    });
     if (++pages % 10 === 0) log(`${source.label} comments: ${commentsSeen} read, ${commentsNew} new`);
   }
 
@@ -75,6 +106,8 @@ export async function sync(options: SyncOptions): Promise<Report> {
     log(`${source.label}: comments point at ${missing.length} posts outside the window; fetching them`);
     postsFilled = upsertPosts(db, source.name, await source.postsByIds(missing), now);
   }
+  // when this source was last brought up to date (the page shows it)
+  setMeta(db, `${source.name}:synced_at`, String(Math.floor(Date.now() / 1000)));
 
   return {
     postsNew,

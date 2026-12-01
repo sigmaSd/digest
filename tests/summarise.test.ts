@@ -4,7 +4,7 @@
 
 import { expect, test } from "vite-plus/test";
 import type { AgentSpec } from "acp-chat";
-import { summarise, writer } from "../src/summarise.ts";
+import { Stopped, summarise, writer } from "../src/summarise.ts";
 
 const fake: AgentSpec = {
   id: "fake",
@@ -61,4 +61,14 @@ test("writer: Codex, gpt-6.2-sol, high by default; another agent without a model
   // the environment when no flag says otherwise; a flag over the environment
   expect(writer({}, { DIGEST_AGENT: "opencode" })).toEqual({ agent: "opencode", model: "", effort: "" });
   expect(writer({ model: "x" }, { DIGEST_MODEL: "y" }).model).toBe("x");
+});
+
+test("summarise: stopping closes the agent and says Stopped, not a failure", async () => {
+  const stop = new AbortController();
+  const running = summarise("please be slow", { ...where, agent: fake, signal: stop.signal });
+  setTimeout(() => stop.abort(), 200);
+  await expect(running).rejects.toBeInstanceOf(Stopped);
+  await expect(summarise("x", { ...where, agent: fake, signal: AbortSignal.abort() })).rejects.toBeInstanceOf(
+    Stopped,
+  );
 });

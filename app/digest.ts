@@ -40,6 +40,7 @@ const made = await makeDay({
     const line = {
       waiting: "waiting",
       syncing: "syncing…",
+      stopped: "stopped",
       thinking: `to ${options.agent}…`,
       writing: `writing (${progress.seconds}s)…`,
       done: `done in ${progress.seconds}s by ${progress.by}`,

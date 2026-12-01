@@ -124,6 +124,7 @@ test("site: the days that could be made, making one, and its progress as events"
     archived: ["2026-11-27"],
     partial: {},
     today: "2026-12-01",
+    synced: null,
     by: "Claude · sonnet",
     jobs: [],
   });
@@ -201,4 +202,38 @@ test("site: today can be made so far, and a partial day that's over can be made 
   } finally {
     rmSync(join(folder, "2026-11-29", "partial.json"));
   }
+});
+
+test("site: Sync brings the archive up to date as a job of its own, and can be stopped", async () => {
+  const { Jobs } = await import("../src/jobs.ts");
+  const asked: string[] = [];
+  const jobs = new Jobs(
+    (date, _report, signal) =>
+      new Promise<void>((_done, fail) => {
+        asked.push(date);
+        signal.addEventListener("abort", () => fail(new Error("stopped")));
+      }),
+  );
+  const handle = site({ folder, token, port: 8730, chat: async () => null, jobs, synced: () => 1796140000 });
+  const call = (path: string, body?: unknown) =>
+    handle(
+      new Request(`http://127.0.0.1:8730${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          host: "127.0.0.1:8730",
+          cookie: `digest-token=${token}`,
+          "content-type": "application/json",
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    );
+  expect(((await (await call("/api/days")).json()) as { synced: number }).synced).toBe(1796140000);
+  const started = await call("/api/sync", {});
+  expect(started.status).toBe(202);
+  expect(((await started.json()) as { date: string }).date).toBe("sync");
+  expect(asked).toEqual(["sync"]);
+  expect((await call("/api/stop", { date: "sync" })).status).toBe(204);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(jobs.list()[0]!.state).toBe("stopped");
+  expect((await call("/api/stop", { date: "sync" })).status).toBe(404);
 });

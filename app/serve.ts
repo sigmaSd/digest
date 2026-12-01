@@ -21,14 +21,14 @@ import { fileURLToPath } from "node:url";
 import { AGENTS, chatServer, claude, codex, opencode } from "acp-chat";
 import { chatSetup } from "../src/chat-setup.ts";
 import { fullDays } from "../src/days.ts";
-import { openDb } from "../src/db.ts";
-import { runSync } from "../src/run-sync.ts";
+import { getMeta, openDb } from "../src/db.ts";
+import { runSync, type SyncProgress } from "../src/run-sync.ts";
 import { Jobs } from "../src/jobs.ts";
 import { makeDay } from "../src/make-day.ts";
 import { dayOf } from "../src/pack.ts";
 import { writer, type Writer } from "../src/summarise.ts";
 import { serve } from "../src/node-http.ts";
-import { site } from "../src/site.ts";
+import { site, SYNC } from "../src/site.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const options = {
@@ -72,23 +72,32 @@ const chat = chatServer({
 
 // Making missing days: the archive (read here for which days it has, and by each job), two days at a time.
 const db = openDb(options.db);
-const jobs = new Jobs(async (date, progress) => {
+// A job is a day to make, or "sync": the archive brought up to date, no AI (the page's Sync button).
+const jobs = new Jobs(async (date, progress, signal) => {
   // A day not over yet, or only just over, needs the archive's latest first.
-  if (dayOf(date).to > Date.now() / 1000 - 6 * 3600) {
+  if (date === SYNC || dayOf(date).to > Date.now() / 1000 - 6 * 3600) {
     const started = Date.now();
-    const report = (state: "syncing" | "done") =>
+    const report = (state: "syncing" | "done", step?: SyncProgress) =>
       progress("sync", {
         label: "Sync",
         state,
         seconds: Math.round((Date.now() - started) / 1000),
         chars: 0,
+        ...(step ? syncDetail(step) : {}),
       });
     report("syncing");
-    await runSync(root, options.db);
+    // a step every page, a few a second: passed on at most twice a second
+    let said = 0;
+    await runSync(root, options.db, signal, (step) => {
+      if (Date.now() - said < 500) return;
+      said = Date.now();
+      report("syncing", step);
+    });
     report("done");
     archived.at = 0;
   }
-  await makeDay({ date, agent, model, effort, db, out: options.out, root, progress });
+  if (date === SYNC) return;
+  await makeDay({ date, agent, model, effort, db, out: options.out, root, progress, signal });
 });
 let archived: { days: string[]; at: number } = { days: [], at: 0 };
 const archivedDays = () => {
@@ -112,6 +121,11 @@ const handler = site({
   chat: (request) => chat.handle(request),
   jobs,
   archived: archivedDays,
+  synced: () => {
+    // the older of the sources' last syncs: the archive is as fresh as that
+    const times = ["hn", "localllama"].map((source) => Number(getMeta(db, `${source}:synced_at`) ?? 0));
+    return Math.min(...times) || null;
+  },
   by,
 });
 
@@ -143,4 +157,23 @@ function loadToken(file: string): string {
   const fresh = randomBytes(16).toString("hex");
   writeFileSync(file, `${fresh}\n`, { mode: 0o600 });
   return fresh;
+}
+
+/** A sync step for the page: "Hacker News comments, up to 18:40 · 1,234 new", and how far overall. */
+function syncDetail(step: SyncProgress): { detail: string; share: number } {
+  const clock = new Date(step.through * 1000).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const when = new Date(step.through * 1000);
+  const day =
+    when.toDateString() === new Date().toDateString()
+      ? ""
+      : ` ${when.toLocaleDateString("en-GB", { weekday: "short" })}`;
+  const span = Math.max(1, step.until - step.since);
+  const within = Math.min(1, Math.max(0, (step.through - step.since) / span));
+  return {
+    detail: `${step.source} ${step.kind}, up to${day} ${clock} · ${step.fresh.toLocaleString("en")} new`,
+    share: (step.phase + within) / step.phases,
+  };
 }

@@ -6,6 +6,7 @@
 //   --refresh-hours 36   every run: re-read recent history so scores settle (0 disables)
 //   --db data/digest.db  where the archive lives
 //   --quiet              only the final report
+//   --progress           also each page read, as a line "progress {json}" on stdout (`pnpm serve` shows it)
 //   --help
 //
 // A first week takes a few minutes per source (r/LocalLLaMA ~650 posts and ~18k comments; Hacker News
@@ -31,6 +32,7 @@ const defaults = {
   refreshHours: 36,
   db: fileURLToPath(new URL("../data/digest.db", import.meta.url)),
   quiet: false,
+  progress: false,
 };
 
 const options = parseArgs(process.argv.slice(2));
@@ -43,10 +45,24 @@ const log = (line: string) => {
 const number = new Intl.NumberFormat("en");
 let failed = false;
 console.log(`archive → ${options.db}`);
-for (const name of options.sources.length > 0 ? options.sources : Object.keys(SOURCES)) {
+const names = options.sources.length > 0 ? options.sources : Object.keys(SOURCES);
+for (const [index, name] of names.entries()) {
   const source = SOURCES[name]!(log);
   try {
-    const report = await sync({ db, source, days: options.days, refreshHours: options.refreshHours, log });
+    const report = await sync({
+      db,
+      source,
+      days: options.days,
+      refreshHours: options.refreshHours,
+      log,
+      // the phase: each source's posts, then its comments, in order
+      progress: options.progress
+        ? (step) =>
+            console.log(
+              `progress ${JSON.stringify({ ...step, phase: index * 2 + (step.kind === "posts" ? 0 : 1), phases: names.length * 2 })}`,
+            )
+        : undefined,
+    });
     const stored = totals(db, source.name);
     console.log(source.label);
     console.log(
@@ -71,6 +87,10 @@ function parseArgs(argv: string[]): typeof defaults {
   const parsed = { ...defaults, sources: [] as string[] };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!;
+    if (arg === "--progress") {
+      parsed.progress = true;
+      continue;
+    }
     if (arg === "--quiet") {
       parsed.quiet = true;
       continue;

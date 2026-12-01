@@ -85,9 +85,11 @@ export function renderPage(page: Page): string {
         <a class="step" data-step="next" title="Next day (→)" aria-label="Next day" hidden>›</a>
         <div class="calendar" role="dialog" aria-label="Pick a day" hidden></div>
       </nav>
+      <button class="to-today" type="button" title="Go to today" hidden>Today</button>
     </div>
     <div class="actions">
       <nav class="tabs">${tabs}</nav>
+      <button class="sync" type="button" title="Fetch the new posts and comments now (no AI)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/></svg>Sync</button>
       <button class="ask-day" type="button" data-context="${escape(dayContext)}" hidden>Chat</button>
     </div>
   </div>
@@ -328,6 +330,9 @@ h1 { font-size: 1.1rem; margin: 0; letter-spacing: -.01em; }
 .pick { font: inherit; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 6px;
   padding: .1rem .45rem; cursor: pointer; }
 .pick:hover, .pick[aria-expanded="true"] { color: var(--text); border-color: var(--line); background: var(--surface); }
+.to-today { font: inherit; font-size: .8rem; color: var(--muted); background: none; border: 1px solid var(--line);
+  border-radius: 999px; padding: .12rem .6rem; cursor: pointer; }
+.to-today:hover { color: var(--text); background: var(--surface); }
 .calendar { position: absolute; top: calc(100% + .45rem); left: 0; z-index: 3; width: 17rem; padding: .6rem;
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgb(0 0 0 / .14); }
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .35rem; font-size: .9rem; }
@@ -361,15 +366,31 @@ h1 { font-size: 1.1rem; margin: 0; letter-spacing: -.01em; }
 .job .parts { color: var(--muted); font-size: .8rem; }
 .job .meter { flex: 1 1 8rem; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .job .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .5s; }
+.job .meter.moving i { width: 30%; animation: moving 1.2s ease-in-out infinite alternate; }
+@keyframes moving { from { transform: translateX(0); } to { transform: translateX(233%); } }
 .job.failed { border-color: var(--bad); }
 .job.failed .why { color: var(--bad); font-size: .8rem; flex-basis: 100%; }
 .job a { color: var(--accent); font-weight: 600; }
 .job .dismiss { border: 0; background: none; color: var(--muted); font-size: 1.1rem; line-height: 1; padding: 0 .2rem;
   margin-left: auto; }
+.job .stop-job { display: inline-flex; padding: .25rem; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--raised); color: var(--muted); cursor: pointer; }
+.job .stop-job svg { width: 12px; height: 12px; fill: currentColor; }
+.job .stop-job:hover { color: var(--bad); border-color: var(--bad); }
+.job .stop-job:disabled { opacity: .5; cursor: default; }
 .actions { display: flex; align-items: center; gap: .5rem; }
 .ask-day { font: inherit; font-size: .88rem; padding: .28rem .9rem; border-radius: 999px; border: 1px solid var(--accent);
   color: var(--accent); background: none; cursor: pointer; }
 .ask-day:hover, body.chatting .ask-day { background: var(--accent-soft); }
+.sync { display: inline-flex; align-items: center; gap: .3rem; font: inherit; font-size: .88rem; padding: .28rem .75rem;
+  border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: none; cursor: pointer; }
+.sync svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+  stroke-linejoin: round; }
+.sync:hover:not(:disabled) { color: var(--text); background: var(--surface); }
+.sync:disabled { cursor: default; }
+.sync:disabled svg { animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sync:disabled svg { animation-duration: 4s; } }
 .tabs { display: flex; gap: .25rem; padding: .2rem; border-radius: 999px; background: var(--surface);
   border: 1px solid var(--line); }
 .tab { text-decoration: none; font-size: .88rem; padding: .25rem .8rem; border-radius: 999px; color: var(--muted); }
@@ -508,7 +529,30 @@ function updateSteps() {
     link.hidden = !day;
     if (day) link.href = dayUrl(day);
   }
+  // Today: hidden on today itself
+  document.querySelector(".to-today").hidden = date === localToday();
 }
+function localToday() {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+}
+// Today: its digest if it has one (even "so far"); else, served, the calendar asking to make it so far;
+// else the latest day there is.
+document.querySelector(".to-today").addEventListener("click", (event) => {
+  // not a click "outside the calendar", which would close the one this opens
+  event.stopPropagation();
+  const now = localToday();
+  if (days.includes(now)) { goTo(now, true); return; }
+  if (canMake) {
+    openCalendar(true);
+    month = now.slice(0, 7);
+    asking = now;
+    drawCalendar();
+    return;
+  }
+  const latest = days.at(-1);
+  if (latest && latest !== date) goTo(latest, true);
+});
 document.addEventListener("keydown", (event) => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (event.target.closest("input, textarea, select, [contenteditable], acp-chat")) return;
@@ -535,7 +579,8 @@ let asking = null;
 let partial = window.DIGEST_PARTIAL && typeof window.DIGEST_PARTIAL === "object" ? window.DIGEST_PARTIAL : {};
 const longDay = (day) => new Date(day + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 const clock = (seconds) => new Date(seconds * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-const dayName = (day) => (day === today ? "Today so far" : longDay(day));
+const dayName = (day) => (day === "sync" ? "The archive" : day === today ? "Today so far" : longDay(day));
+let syncedAt = null;
 function drawCalendar() {
   const [year, number] = month.split("-").map(Number);
   const lead = (new Date(year, number - 1, 1).getDay() + 6) % 7;
@@ -677,7 +722,7 @@ function sourceShare(p) {
   return p.state === "thinking" ? 0.08 : 0;
 }
 const partSays = (p) =>
-  p.label === "Sync" ? (p.state === "done" ? "archive synced" : "syncing the archive") : p.label + " " + p.state;
+  p.label === "Sync" ? (p.state === "done" ? "archive synced" : "syncing: " + (p.detail || "starting")) : p.label + " " + p.state;
 function drawJobs() {
   const now = Date.now();
   const shown = jobs.filter((j) => j.state === "queued" || j.state === "running" ||
@@ -687,28 +732,53 @@ function drawJobs() {
     const parts = Object.values(j.sources);
     const label = "<strong>" + dayName(j.date) + "</strong>";
     const close = '<button type="button" class="dismiss" data-dismiss="' + j.date + ":" + j.finished + '" aria-label="Dismiss">×</button>';
+    if (j.state === "done" && j.date === "sync") return '<div class="job">' + label + " is up to date" + close + "</div>";
     if (j.state === "done") return '<div class="job">' + label + ' is ready: <a href="' + dayUrl(j.date) + '">open it</a>' + close + "</div>";
-    if (j.state === "failed") return '<div class="job failed">' + label + " couldn't be made " +
+    if (j.state === "failed") return '<div class="job failed">' + label + (j.date === "sync" ? " couldn't be synced " : " couldn't be made ") +
       '<button type="button" data-retry="' + j.date + '">Try again</button>' + close +
       '<span class="why"></span></div>';
-    if (j.state === "queued") return '<div class="job">' + label + ': waiting for the one before</div>';
-    // the meter follows the sources; the sync before them only shows in words
+    const stop = '<button type="button" class="stop-job" data-stop="' + j.date + '" title="Stop making it" aria-label="Stop making it">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>';
+    if (j.state === "stopped" && j.date === "sync") return '<div class="job">' + "The sync stopped (what it fetched is kept)" + close + "</div>";
+    if (j.state === "stopped") return '<div class="job">' + label + ": stopped, nothing changed" + close + "</div>";
+    if (j.state === "running" && j.date === "sync") {
+      const p = j.sources.sync || {};
+      const meter = typeof p.share === "number"
+        ? '<span class="meter"><i style="width:' + Math.round(p.share * 100) + '%"></i></span>'
+        : '<span class="meter moving"><i></i></span>';
+      return '<div class="job">Syncing <strong>the archive</strong>' + meter + '<span class="parts"></span>' + stop + "</div>";
+    }
+    if (j.state === "queued") return '<div class="job">' + label + ": waiting for the one before" + stop + "</div>";
+    // the meter: the sync first if there's one (a third of the way), then the sources
+    const sync = j.sources.sync;
     const sources = Object.entries(j.sources).filter(([key]) => key !== "sync").map(([, p]) => p);
-    const share = sources.length ? sources.reduce((sum, p) => sum + sourceShare(p), 0) / sources.length : 0.03;
+    const written = sources.length ? sources.reduce((sum, p) => sum + sourceShare(p), 0) / sources.length : 0;
+    const share = sync && sync.state !== "done" ? 0.33 * (sync.share || 0.03) : sync ? 0.33 + 0.67 * written : written || 0.03;
     const seconds = Math.round((now - j.started) / 1000);
     const says = parts.map(partSays).join(" · ");
     return '<div class="job">Making ' + label + '<span class="meter"><i style="width:' + Math.round(share * 100) + '%"></i></span>' +
-      '<span class="parts">' + (says || "starting") + " · " + seconds + "s</span></div>";
+      '<span class="parts">' + (says || "starting") + " · " + seconds + "s</span>" + stop + "</div>";
   }).join("");
+  // the sync's words, as text: what it's reading and how far it has got, so it can't look stuck
+  jobsBar.querySelectorAll(".job .parts:empty").forEach((line) => {
+    const j = shown.find((job) => job.date === "sync" && job.state === "running");
+    if (!j) return;
+    const p = j.sources.sync || {};
+    line.textContent = (p.detail || "starting") + " · no AI · " + Math.round((now - j.started) / 1000) + "s";
+  });
   // the reason, as text (it can quote anything)
   const failed = shown.filter((j) => j.state === "failed");
   jobsBar.querySelectorAll(".why").forEach((line, i) => { line.textContent = failed[i] ? failed[i].error || "" : ""; });
 }
 function jobsChanged(list) {
-  const before = new Set(jobs.filter((j) => j.state === "done").map((j) => j.date));
+  const before = new Set(jobs.filter((j) => j.state === "done").map((j) => j.finished + j.date));
   jobs = list;
+  const syncing = jobs.some((j) => j.date === "sync" && (j.state === "queued" || j.state === "running"));
+  syncButton.disabled = syncing;
   for (const j of jobs) {
-    if (j.state !== "done" || before.has(j.date)) continue;
+    if (j.state !== "done" || before.has(j.finished + j.date)) continue;
+    // the archive brought up to date: what can be made, and when it was synced, again from the server
+    if (j.date === "sync") { loadDays(); continue; }
     if (j.date === today) partial[j.date] = Math.floor((j.finished || Date.now()) / 1000);
     else { delete partial[j.date]; makeable = makeable.filter((d) => d !== j.date); }
     if (!days.includes(j.date)) {
@@ -722,7 +792,7 @@ function jobsChanged(list) {
 }
 async function startJob(day) {
   try {
-    const response = await fetch("/api/make", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ date: day }) });
+    const response = await fetch(day === "sync" ? "/api/sync" : "/api/make", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ date: day }) });
     if (!response.ok) throw new Error(await response.text());
   } catch (error) {
     jobs = [{ date: day, state: "failed", error: String(error.message || error), sources: {}, finished: Date.now() }].concat(jobs.filter((j) => j.date !== day));
@@ -730,6 +800,12 @@ async function startJob(day) {
   }
 }
 jobsBar.addEventListener("click", (event) => {
+  const halt = event.target.closest("[data-stop]");
+  if (halt) {
+    halt.disabled = true;
+    fetch("/api/stop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ date: halt.dataset.stop }) });
+    return;
+  }
   const retry = event.target.closest("[data-retry]");
   if (retry) { startJob(retry.dataset.retry); return; }
   const dismiss = event.target.closest("[data-dismiss]");
@@ -739,21 +815,36 @@ jobsBar.addEventListener("click", (event) => {
   drawJobs();
 });
 setInterval(() => { if (jobs.some((j) => j.state === "running")) drawJobs(); }, 1000);
-if (location.protocol === "http:" || location.protocol === "https:") {
-  fetch("/api/days").then((response) => (response.ok ? response.json() : null)).then((info) => {
+// Sync: the archive brought up to date now, no AI (a job like a day's, named "sync"), to ask about what's new.
+const syncButton = document.querySelector(".sync");
+syncButton.addEventListener("click", () => { syncButton.disabled = true; startJob("sync"); });
+function showSynced() {
+  syncButton.title = "Fetch the new posts and comments now (no AI)" +
+    (syncedAt ? ". Last synced " + new Date(syncedAt * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
+}
+let listening = false;
+function loadDays() {
+  return fetch("/api/days").then((response) => (response.ok ? response.json() : null)).then((info) => {
     if (!info) return;
     makeable = info.archived; madeBy = info.by; today = info.today; partial = info.partial || partial;
+    syncedAt = info.synced;
     canMake = Boolean(info.jobs);
+    syncButton.hidden = !canMake;
+    showSynced();
     showRemake();
     for (const d of info.made) if (!days.includes(d)) days.push(d);
     days.sort();
     findSteps();
     updateSteps();
+    if (!calendar.hidden) drawCalendar();
+    if (listening) return;
+    listening = true;
     jobsChanged(info.jobs);
     const events = new EventSource("/api/events");
     events.onmessage = (event) => { try { jobsChanged(JSON.parse(event.data).jobs); } catch {} };
   }).catch(() => {});
 }
+if (location.protocol === "http:" || location.protocol === "https:") loadDays();
 
 // A day made before it was over: make it again (so far, or whole now that it's over), when the server can.
 let canMake = false;

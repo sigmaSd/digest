@@ -72,3 +72,29 @@ test("jobs: failed when every source failed or the job threw; made again when as
   await tick();
   expect(jobs.list()[0]).toMatchObject({ state: "failed", error: "archive locked" });
 });
+
+test("jobs: a day waiting or under way can be stopped; it ends as stopped, and the next one starts", async () => {
+  const started: string[] = [];
+  const jobs = new Jobs(
+    (date, _report, signal) =>
+      new Promise<void>((_finish, fail) => {
+        started.push(date);
+        signal.addEventListener("abort", () => fail(new Error("closed")));
+      }),
+    1,
+  );
+  jobs.make("2026-11-25");
+  jobs.make("2026-11-26");
+  jobs.make("2026-11-27");
+  expect(jobs.stop("2026-11-26")).toBe(true); // waiting: never starts
+  expect(jobs.stop("2026-11-25")).toBe(true); // under way
+  await tick();
+  expect(jobs.list().map((job) => `${job.date}:${job.state}`)).toEqual([
+    "2026-11-27:running",
+    "2026-11-26:stopped",
+    "2026-11-25:stopped",
+  ]);
+  expect(started).toEqual(["2026-11-25", "2026-11-27"]);
+  expect(jobs.stop("2026-11-24")).toBe(false);
+  expect(jobs.list().find((job) => job.date === "2026-11-25")!.error).toBeUndefined();
+});

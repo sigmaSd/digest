@@ -5,6 +5,8 @@
 //                      archive has that could be made (or made whole: partial ones), when each partial day
 //                      was made, today, who would write them, the jobs
 //   POST /api/make     {date} → the job (202): make that day, or today so far (the server syncs first)
+//   POST /api/sync     the archive brought up to date, no AI: a job like a day's, named "sync"
+//   POST /api/stop     {date}: stop making that day, or the sync (waiting or under way); it stays as it was
 //   GET  /api/events   the jobs, as server-sent events, each time one moves on
 //
 // The chat and the jobs drive your own agents on your subscriptions, so only you get in:
@@ -36,7 +38,12 @@ export type SiteOptions = {
   by?: string;
   /** Today, local (tests set it). */
   today?: () => string;
+  /** When the archive was last synced (epoch seconds), null if never. */
+  synced?: () => number | null;
 };
+
+/** The sync job's name among the days' (POST /api/sync). */
+export const SYNC = "sync";
 
 const COOKIE = "digest-token";
 
@@ -123,6 +130,7 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
           archived: makeable(),
           partial,
           today,
+          synced: options.synced?.() ?? null,
           by: options.by ?? "",
           jobs: options.jobs?.list() ?? [],
         },
@@ -147,6 +155,25 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
         return text(400, `The archive has nothing for ${date}.`);
       }
       return Response.json(options.jobs.make(date), { status: 202 });
+    }
+    if (path === "/api/sync" && request.method === "POST") {
+      if (!options.jobs) return text(404, "Making days isn't on here.");
+      return Response.json(options.jobs.make(SYNC), { status: 202 });
+    }
+    if (path === "/api/stop" && request.method === "POST") {
+      if (!options.jobs) return text(404, "Making days isn't on here.");
+      if (!(request.headers.get("content-type") ?? "").startsWith("application/json"))
+        return text(415, "Send JSON.");
+      let date = "";
+      try {
+        const asked = ((await request.json()) as { date?: unknown }).date;
+        if (typeof asked === "string") date = asked;
+      } catch {
+        // not JSON: nothing to stop
+      }
+      return options.jobs.stop(date)
+        ? new Response(null, { status: 204 })
+        : text(404, `Nothing being made for ${date}.`);
     }
     if (path === "/api/events" && request.method === "GET") {
       const jobs = options.jobs;

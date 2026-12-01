@@ -1,12 +1,13 @@
 // The local server's digest jobs: days to make (src/make-day.ts), a few at a time, each with how its sources
 // are going, for the page's progress bar. A day already queued or being made isn't queued twice; a day
-// made or failed can be asked for again.
+// made or failed can be asked for again. A job waiting or under way can be stopped: the day stays as it
+// was.
 
 import type { SourceProgress } from "./make-day.ts";
 
 export type Job = {
   date: string;
-  state: "queued" | "running" | "done" | "failed";
+  state: "queued" | "running" | "done" | "failed" | "stopped";
   sources: Record<string, SourceProgress>;
   error?: string;
   /** When it was asked for, started and finished (ms). */
@@ -15,10 +16,11 @@ export type Job = {
   finished?: number;
 };
 
-/** Makes one day, telling how each source is going. */
+/** Makes one day, telling how each source is going; `signal` stops it. */
 export type MakeJob = (
   date: string,
   progress: (source: string, progress: SourceProgress) => void,
+  signal: AbortSignal,
 ) => Promise<void>;
 
 export class Jobs {
@@ -26,6 +28,7 @@ export class Jobs {
   #parallel: number;
   #jobs = new Map<string, Job>();
   #listeners = new Set<(jobs: Job[]) => void>();
+  #stops = new Map<string, AbortController>();
 
   constructor(make: MakeJob, parallel = 2) {
     this.#make = make;
@@ -50,6 +53,21 @@ export class Jobs {
     return job;
   }
 
+  /** Stops a day waiting or being made; false when there's none. */
+  stop(date: string): boolean {
+    const job = this.#jobs.get(date);
+    if (job?.state === "queued") {
+      job.state = "stopped";
+      job.finished = Date.now();
+      this.#changed();
+      return true;
+    }
+    const running = this.#stops.get(date);
+    if (job?.state !== "running" || !running) return false;
+    running.abort(); // the job ends as stopped when its work has let go
+    return true;
+  }
+
   /** Calls `listener` with every change; gives back how to stop. */
   watch(listener: (jobs: Job[]) => void): () => void {
     this.#listeners.add(listener);
@@ -66,11 +84,17 @@ export class Jobs {
     if (!job) return;
     job.state = "running";
     job.started = Date.now();
+    const stop = new AbortController();
+    this.#stops.set(job.date, stop);
     this.#changed();
-    void this.#make(job.date, (source, progress) => {
-      job.sources[source] = progress;
-      this.#changed();
-    })
+    void this.#make(
+      job.date,
+      (source, progress) => {
+        job.sources[source] = progress;
+        this.#changed();
+      },
+      stop.signal,
+    )
       .then(
         () => {
           // the sources only: a step before them (the "sync") isn't one
@@ -83,11 +107,15 @@ export class Jobs {
             job.error = failed.map((source) => `${source.label}: ${source.error}`).join("; ");
         },
         (error: Error) => {
-          job.state = "failed";
-          job.error = error.message;
+          if (stop.signal.aborted) job.state = "stopped";
+          else {
+            job.state = "failed";
+            job.error = error.message;
+          }
         },
       )
       .finally(() => {
+        this.#stops.delete(job.date);
         job.finished = Date.now();
         this.#changed();
         this.#next();

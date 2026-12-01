@@ -1,6 +1,6 @@
 // A fake ACP agent for the summary's tests, run as its own process like a real one: it offers a model and an
 // effort, and answers every prompt with what it was set up with (as JSON), in two chunks. A prompt ending in
-// "fail" gets the turn refused.
+// "fail" gets the turn refused; one ending in "slow" never answers.
 
 import { RpcPeer } from "acp-chat";
 
@@ -33,7 +33,7 @@ const options = () => [
 ];
 
 const peer: RpcPeer = new RpcPeer(process.stdin, process.stdout, {
-  request: (method, params) => {
+  request: async (method, params) => {
     const p = params as Record<string, any>;
     if (method === "initialize") return { protocolVersion: 1, agentInfo: { name: "fake", version: "1.0" } };
     if (method === "session/new") {
@@ -47,6 +47,7 @@ const peer: RpcPeer = new RpcPeer(process.stdin, process.stdout, {
     if (method === "session/prompt") {
       const text: string = p.prompt[0].text;
       if (text.endsWith("fail")) return { stopReason: "refusal" };
+      if (text.endsWith("slow")) await new Promise(() => {}); // never answers: only stopping ends it
       const answer = JSON.stringify({ ...current, tools: session.mcpServers, prompt: text });
       for (const chunk of [answer.slice(0, 10), answer.slice(10)]) {
         peer.notify("session/update", {

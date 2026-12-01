@@ -1,6 +1,7 @@
 // Making one day's digest: each source's threads picked and packed, summarised by an agent (src/summarise.ts),
 // checked, and rendered into the day's page. A day that isn't over yet is made as far as the archive goes,
-// marked partial (partial.json, and a note on the page). The digest command (app/digest.ts) and the local server's jobs
+// marked partial (partial.json, and a note on the page). Stopped (`signal`), it writes nothing: the day
+// stays as it was. The digest command (app/digest.ts) and the local server's jobs
 // (app/serve.ts, src/jobs.ts) both call it; how it's going comes as progress per source.
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -9,7 +10,7 @@ import { writeDayIndex } from "./days.ts";
 import type { Db } from "./db.ts";
 import { candidates, dayOf, packText, threadsOfDay, type Day, type PackOptions } from "./pack.ts";
 import { renderPage, type SourcePage } from "./render.ts";
-import { summarise } from "./summarise.ts";
+import { Stopped, summarise } from "./summarise.ts";
 import { coveredThreads, parseSummary, unknownRefs, type Summary } from "./summary.ts";
 
 type SourceSetup = { label: string; pack: PackOptions; notes: string };
@@ -37,13 +38,17 @@ export const SOURCES: Record<string, SourceSetup> = {
 /** Where one source stands. */
 export type SourceProgress = {
   label: string;
-  state: "waiting" | "syncing" | "thinking" | "writing" | "done" | "failed";
+  state: "waiting" | "syncing" | "thinking" | "writing" | "done" | "failed" | "stopped";
   /** Since it started. */
   seconds: number;
   /** Of the answer, while it's written. */
   chars: number;
   by?: string;
   error?: string;
+  /** What it's doing, in words ("Hacker News comments up to 18:40 · 1,234 new"). */
+  detail?: string;
+  /** How far, 0 to 1, when that's known (the sync). */
+  share?: number;
 };
 
 export type MakeOptions = {
@@ -64,6 +69,8 @@ export type MakeOptions = {
   renderOnly?: boolean;
   /** Now, in epoch seconds (tests set it): a day not over by then is partial. */
   now?: number;
+  /** Stops it: the agents are closed, nothing is written, and makeDay throws Stopped. */
+  signal?: AbortSignal;
   progress?: (source: string, progress: SourceProgress) => void;
 };
 
@@ -88,6 +95,8 @@ export async function makeDay(options: MakeOptions): Promise<Made> {
   const written: number[] = [];
   const names = options.sources?.length ? options.sources : Object.keys(SOURCES);
   const prompts: string[] = [];
+  // the summaries, written once every source is done (none if it's stopped)
+  const writes: [string, string][] = [];
 
   async function buildSource(name: string, setup: SourceSetup, day: Day): Promise<SourcePage> {
     const started = Date.now();
@@ -171,6 +180,7 @@ export async function makeDay(options: MakeOptions): Promise<Made> {
           effort: options.effort,
           root: options.root,
           cwd: work,
+          signal: options.signal,
           progress: (event) => {
             if (event.type !== "text") return;
             chars += event.text.length;
@@ -182,9 +192,9 @@ export async function makeDay(options: MakeOptions): Promise<Made> {
           },
         });
         page.agent = by;
-        writeFileSync(join(folder, `${name}.answer.txt`), answer);
+        writes.push([join(folder, `${name}.answer.txt`), answer]);
         summary = parseSummary(answer);
-        writeFileSync(summaryFile, JSON.stringify({ agent: by, created: now, summary }, null, 2));
+        writes.push([summaryFile, JSON.stringify({ agent: by, created: now, summary }, null, 2)]);
         report("done", { chars, by });
       }
       page.summary = summary;
@@ -192,12 +202,15 @@ export async function makeDay(options: MakeOptions): Promise<Made> {
       page.covered = coveredThreads(summary);
     } catch (error) {
       page.error = (error as Error).message;
-      report("failed", { error: page.error });
+      if (error instanceof Stopped) report("stopped");
+      else report("failed", { error: page.error });
     }
     return page;
   }
 
   const pages = await Promise.all(names.map((name) => buildSource(name, SOURCES[name]!, day)));
+  if (options.signal?.aborted) throw new Stopped();
+  for (const [file, content] of writes) writeFileSync(file, content);
   if (options.prepareOnly) return { file: null, prompts, pages };
   const file = join(folder, "index.html");
   const marker = join(folder, "partial.json");
