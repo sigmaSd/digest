@@ -31,6 +31,13 @@ vp pack
 npx electron-builder --config shell/electron/builder.yml --linux AppImage deb rpm --x64 --publish never
 ```
 
+Windows and macOS packages are built on those systems (`--win nsis --x64`, `--mac dmg zip --arm64 --x64`): CI
+does it for each release, one runner per system. Neither is signed: the Windows installer gets SmartScreen's
+warning, and the macOS app is ad-hoc signed (Apple Silicon refuses an app with no signature at all), opened the
+first time with right-click → Open. The morning run is a systemd timer, so on Windows and macOS the Daily
+button says it isn't available (src/timer.ts); the data goes to `%LOCALAPPDATA%\digest` and
+`~/Library/Application Support/digest` (src/place.ts).
+
 Everything lands in `dist/packages/`: the AppImage, the .deb, the .rpm, and `latest-linux.yml` (what installed
 copies read to find a new version: the files' names, sizes and sha512). `vp run appimage` builds the AppImage
 alone; `vp run install-app` also installs it for the current user (`~/.local/share/digest-app/`, a menu entry
@@ -63,6 +70,9 @@ must match. A tag push rebuilds and replaces (`--clobber`) anything uploaded by 
 - A copy started from the checkout (`pnpm app`) never asks.
 
 ## Tried so far
+
+0.1.2 (December 2026): the first Windows and macOS packages, built by CI, where the tests also pass on both;
+not started by anyone on those systems yet.
 
 0.1.1 (December 2026, Fedora 45): from the checkout with Electron, Claude and Codex answered through the
 bundled adapters, and the chat's archive tools ran on Electron's Node.

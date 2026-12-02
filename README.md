@@ -13,8 +13,15 @@ thread or comment it comes from. Then ask about any day, or any story, in a chat
 ## Install
 
 Download the package for your system from the [latest release](https://github.com/sigmaSd/digest/releases/latest):
-the `.rpm` (Fedora: `sudo dnf install ./digest-*.rpm`), the `.deb` (Debian, Ubuntu), or the `.AppImage` (any
-Linux; it updates itself). Linux only for now.
+
+- **Linux**: the `.rpm` (Fedora: `sudo dnf install ./digest-*.rpm`), the `.deb` (Debian, Ubuntu), or the
+  `.AppImage` (any Linux; it updates itself).
+- **Windows**: `digest-*-setup.exe`. Not signed: Windows may warn first ("More info", then "Run anyway").
+- **macOS**: the `.dmg`, `arm64` for Apple Silicon, `x64` for Intel. Not signed with an Apple certificate: open
+  it the first time with right-click → Open.
+
+The Windows and macOS packages are built by CI and haven't been tried on those systems yet; the morning run
+(**Daily**) is Linux only for now.
 
 digest writes with an agent you already use, signed in with your own account (no API keys): it brings the
 small adapters that let it talk to them, and runs your own program, found where its installer put it.
@@ -36,7 +43,8 @@ small adapters that let it talk to them, and runs your own program, found where 
 
 ![The calendar of December 2026, open under the date: the 1st has a digest, the 2nd (today) can be made so far.](docs/releases/images/0.1.0-calendar.webp)
 
-Your data stays in `~/.local/share/digest` (the archive, the pages, the chats); only Hacker News's and
+Your data stays on your computer (the archive, the pages, the chats): `~/.local/share/digest` on Linux,
+`%LOCALAPPDATA%\digest` on Windows, `~/Library/Application Support/digest` on macOS. Only Hacker News's and
 Arctic Shift's public APIs are asked for posts, and your agent's own service for the writing.
 
 ## From the source
