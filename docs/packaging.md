@@ -62,6 +62,7 @@ must match. A tag push rebuilds and replaces (`--clobber`) anything uploaded by 
 
 ## Tried so far
 
-The AppImage, built on Fedora 45: started, synced from the first-run page, served the chat panel. The .rpm and
-.deb are built by CI only; the release's .rpm was installed with dnf before it was announced (see the release
-notes of each version for what was tried). None of the packages is signed.
+0.1.0 (December 2026, Fedora 45): the AppImage built locally, started, synced from the first-run page, served
+the chat panel, and ran its packed `daily` and `sync` commands the way the timer does. The release's .rpm
+(built by CI on Ubuntu): its file list checked (no `/usr/lib/.build-id`), and its app started from the
+unpacked files; not installed with dnf yet. The .deb: built, not tried. None of the packages is signed.
