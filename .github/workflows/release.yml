@@ -1,0 +1,61 @@
+# A v* tag: the Linux packages (AppImage, .deb, .rpm), attached to that tag's GitHub release with the notes
+# written by hand for it (docs/releases/<tag>.md: no notes, no release). Not signed. The release is a draft while
+# the packages upload, and published once they're all in. The update files (latest-linux.yml, *.blockmap) go up
+# with the packages: installed apps read them to update (shell/electron/updates.ts).
+#
+# To release: write docs/releases/v<version>.md, raise "version" in package.json (`vp test` checks the notes
+# are there), commit and push, then `git tag v<version> && git push origin v<version>`.
+# Actions are pinned by commit (supply-chain safety), with their version in a comment.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm version: package.json packageManager)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: The tag matches package.json's version
+        run: |
+          v=$(node -p "require('./package.json').version")
+          test "${GITHUB_REF_NAME}" = "v$v" || { echo "tag ${GITHUB_REF_NAME} ≠ package.json v$v"; exit 1; }
+      - name: The release notes, written by hand
+        run: node tools/release-notes.ts "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+      - name: rpm tools
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends rpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vp check
+      - run: pnpm exec vp test
+      - run: pnpm exec vp pack
+      # the AppImage first: only the .rpm and .deb carry resources/package-type, which tells an installed copy
+      # that the package manager updates it
+      - name: Package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false" # no signing certificate looked for
+        run: pnpm exec electron-builder --config shell/electron/builder.yml --linux AppImage deb rpm --x64 --publish never
+      - name: No /usr/lib/.build-id links in the .rpm (two Electron apps would conflict in dnf)
+        run: test "$(rpm -qlp dist/packages/*.rpm | grep -c build-id || true)" = 0
+      - name: The draft release, with the packages and their update files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # never a bare *.yml: it would upload builder-debug.yml too
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft \
+            --title "digest ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release upload "$GITHUB_REF_NAME" dist/packages/*.{AppImage,deb,rpm,blockmap} dist/packages/latest-linux.yml --clobber
+      - name: Published, now that every package is in
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest

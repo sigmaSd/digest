@@ -10,20 +10,20 @@
 //
 // Its output goes to the journal when the timer runs it: `journalctl --user -u digest-daily`.
 
-import { fileURLToPath } from "node:url";
-import { AGENTS } from "acp-chat";
+import { AGENTS } from "@sigmasd/acp-chat";
 import { fullDays, listDays, partialDays } from "../src/days.ts";
 import { openDb } from "../src/db.ts";
 import { makeDay } from "../src/make-day.ts";
+import { APP_DIR, dataPaths } from "../src/place.ts";
 import { runSync } from "../src/run-sync.ts";
 import { writer, type Writer } from "../src/summarise.ts";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
+const paths = dataPaths();
 const options = {
   days: 7,
   sync: true,
-  db: `${root}data/digest.db`,
-  out: `${root}data/digests`,
+  db: paths.db,
+  out: paths.digests,
 };
 const asked: Partial<Writer> = {};
 const argv = process.argv.slice(2);
@@ -53,7 +53,7 @@ const { agent, model, effort } = writer(asked);
 const started = Date.now();
 if (options.sync) {
   console.log("Syncing the archive…");
-  await runSync(root, options.db);
+  await runSync(options.db);
 }
 
 const db = openDb(options.db);
@@ -84,7 +84,7 @@ for (const date of missing) {
     effort,
     db,
     out: options.out,
-    root,
+    root: APP_DIR,
     progress: (_source, progress) => {
       if (progress.state === "done")
         console.log(`  ${progress.label}: done in ${progress.seconds}s by ${progress.by}`);

@@ -1,14 +1,56 @@
 # digest
 
-A daily digest of Hacker News and r/LocalLLaMA, one HTML page per day, written by whichever model you
-like from a local SQLite archive of both.
+A daily digest of Hacker News and r/LocalLLaMA, written by your own AI agent. digest keeps both sites in an
+archive on your computer and has Claude, Codex or opencode, on your own subscription, write one page per day:
+the threads worth reading, grouped by theme, each with what the comments made of it. Every title, number and
+link on the page comes from the archive; the agent only writes the sentences, and each of them cites the
+thread or comment it comes from. Then ask about any day, or any story, in a chat beside it.
+
+![A day of Hacker News in digest: five one-line highlights, then cards grouped by theme, each a headline, one sentence with numbered citations, the thread's points and comments, and an Ask button. The header has the day, a Today button, the two sources, Daily 07:00, Sync and Chat.](docs/releases/images/0.1.0-day.webp)
+
+*1 December 2026 on Hacker News, in the desktop app (the real archive of that day).*
+
+## Install
+
+Download the package for your system from the [latest release](https://github.com/sigmaSd/digest/releases/latest):
+the `.rpm` (Fedora: `sudo dnf install ./digest-*.rpm`), the `.deb` (Debian, Ubuntu), or the `.AppImage` (any
+Linux; it updates itself). Linux only for now.
+
+digest writes with an agent you already use, signed in with your own account (no API keys):
+
+- **Codex** (the default writer: gpt-6.2-sol, effort high): `npm install -g @agentclientprotocol/codex-acp`
+- **Claude Code**: `npm install -g @agentclientprotocol/claude-agent-acp`
+- **opencode**: [opencode.ai](https://opencode.ai), on your PATH (free models included)
+
+## Using it
+
+- **Sync** fetches the new posts and comments (no AI). The first one reads the past week: a few minutes.
+- **The calendar** (the date at the top) shows the days with a digest, and the days the archive has but no
+  digest yet, dashed: click one to make it, a minute or two. Today can be made "so far", and made again later.
+- **Daily** makes it happen on its own: every morning (07:00, or when you say), it syncs and makes the days of
+  the past week still missing, even if digest isn't open (a systemd timer; a morning the computer was off runs
+  once it's back). The button says when the last run was and how it went.
+- **Chat** asks about the whole day, **Ask** about one card. The agent can only read the archive (three
+  read-only tools): no files, no shell, no web. Chats are saved; **History** reopens them.
+
+![The calendar of December 2026, open under the date: the 1st has a digest, the 2nd (today) can be made so far.](docs/releases/images/0.1.0-calendar.webp)
+
+Your data stays in `~/.local/share/digest` (the archive, the pages, the chats); only Hacker News's and
+Arctic Shift's public APIs are asked for posts, and your agent's own service for the writing.
+
+## From the source
 
 ```
+pnpm install
+pnpm app                      # the desktop app, from the checkout (data in ./data)
 pnpm start                    # sync every source: first run 7 days back, then what's new + the last 36 h
 pnpm digest                   # yesterday's page → data/digests/<date>/index.html
-pnpm serve                    # read it in your browser, with a chat about it
+pnpm serve                    # the same pages and chat in your browser, on 127.0.0.1:8730
 pnpm timer                    # once: every morning at 07:00, sync and make the missing days (pnpm daily)
 ```
+
+Packaging and releases: [docs/packaging.md](docs/packaging.md). Built on
+[acp-chat](https://github.com/sigmaSd/acp-chat) for the agents and the chat panel.
 
 ## The digest
 
@@ -49,7 +91,7 @@ Built to be trusted rather than just read:
   or comment, and hovering it shows the comment's start. A ref that wasn't in the pack is marked "?" and
   listed.
 - **Your agent, with nothing but the text.** Claude, Codex or opencode writes the summary, on your own
-  subscription, through [acp-chat](../acp-chat) (the Agent Client Protocol), like the chat. The prompt
+  subscription, through [acp-chat](https://github.com/sigmaSd/acp-chat) (the Agent Client Protocol), like the chat. The prompt
   holds the day's threads and comments, so the agent gets no tools at all. That text was written by
   strangers, and nothing in it can make the agent read a file, run a command or open a page.
 
@@ -87,7 +129,7 @@ The prompt is [prompts/digest.md](prompts/digest.md).
 
 Ask about a day, or about one card, and get answers that cite the threads and comments they come from.
 Claude, Codex or opencode answers, on your own subscription, through
-[acp-chat](../acp-chat) (the Agent Client Protocol). Each agent is locked down to three read-only
+[acp-chat](https://github.com/sigmaSd/acp-chat) (the Agent Client Protocol). Each agent is locked down to three read-only
 tools on the archive ([app/chat-tools.ts](app/chat-tools.ts): one thread with its best comments, a
 day's threads, a SELECT query). It gets no files, no shell, no web, and none of your connectors.
 

@@ -125,6 +125,7 @@ test("site: the days that could be made, making one, and its progress as events"
     partial: {},
     today: "2026-12-01",
     synced: null,
+    version: null,
     by: "Claude · sonnet",
     jobs: [],
   });

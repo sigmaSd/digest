@@ -3,7 +3,7 @@
 // error.
 
 import { expect, test } from "vite-plus/test";
-import type { AgentSpec } from "acp-chat";
+import type { AgentSpec } from "@sigmasd/acp-chat";
 import { Stopped, summarise, writer } from "../src/summarise.ts";
 
 const fake: AgentSpec = {
@@ -70,5 +70,12 @@ test("summarise: stopping closes the agent and says Stopped, not a failure", asy
   await expect(running).rejects.toBeInstanceOf(Stopped);
   await expect(summarise("x", { ...where, agent: fake, signal: AbortSignal.abort() })).rejects.toBeInstanceOf(
     Stopped,
+  );
+});
+
+test("summarise: an agent that isn't installed says how to install it", async () => {
+  const absent: AgentSpec = { ...fake, id: "codex", label: "Codex", command: "/nowhere/codex-acp", args: [] };
+  await expect(summarise("Summarise this.", { ...where, agent: absent })).rejects.toThrow(
+    "Codex isn't installed here: npm install -g @agentclientprotocol/codex-acp",
   );
 });

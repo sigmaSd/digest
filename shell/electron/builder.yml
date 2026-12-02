@@ -1,0 +1,55 @@
+# Packaging digest (`vp run dist`, after `vp pack`): electron-builder, into dist/packages/. The package holds
+# Electron, digest's code packed into dist/app/ (the main process, and the commands it runs with Electron's own
+# Node: sync, daily, chat-tools), the prompt and the icon. No node_modules: everything is bundled. The agents
+# (claude-agent-acp, codex-acp, opencode) are not in it: they're the user's, found on PATH.
+# Linux only: the daily run is a systemd user timer, and only Linux packages have been built and run (December
+# 2026). The .rpm needs rpm-build and libxcrypt-compat on the machine that builds it (tools/dist-check.ts).
+
+appId: io.github.sigmasd.digest
+productName: digest
+copyright: Copyright © 2026 Bedis Nbiba
+directories:
+  output: dist/packages
+files:
+  - dist/app/**
+  - prompts/**
+  - app/icon.png
+  - package.json
+  - "!**/node_modules/**"
+asar: true
+
+linux:
+  target: [AppImage, deb, rpm]
+  category: Network
+  icon: app/icon.png
+  executableName: digest
+  maintainer: Bedis Nbiba
+  synopsis: A daily digest of Hacker News and r/LocalLLaMA, written by your own AI agent
+  description: digest keeps Hacker News and r/LocalLLaMA in an archive on your computer and has your own AI agent (Claude, Codex or opencode) write one page per day, every number and link from the archive. Chat about any day with the same agent.
+  syncDesktopName: true # the window belongs to digest.desktop (package.json desktopName)
+  desktop:
+    entry:
+      Name: digest
+      Comment: A daily digest of Hacker News and r/LocalLLaMA
+      Keywords: news;hacker news;reddit;llm;ai;digest;
+appImage:
+  artifactName: digest-${version}-${arch}.AppImage
+# the current AppImage runtime (libfuse 3 built in), as in tandem: the old default needs FUSE 2, gone from Fedora
+toolsets:
+  appimage: "1.0.3"
+deb:
+  artifactName: digest_${version}_${arch}.deb
+rpm:
+  artifactName: digest-${version}.${arch}.rpm
+  # no /usr/lib/.build-id links: every Electron app ships the same binaries, so two of them installed with
+  # dnf conflict ("file /usr/lib/.build-id/… conflicts with file from package …")
+  fpm: ["--rpm-rpmbuild-define", "_build_id_links none"]
+
+# Where updates come from (shell/electron/updates.ts): the GitHub releases of sigmaSd/digest. The package
+# carries app-update.yml, and each release latest-linux.yml next to the files. The app asks github.com once at
+# launch and once a day.
+publish:
+  provider: github
+  owner: sigmaSd
+  repo: digest
+  releaseType: draft # CI publishes it once the packages are in (.github/workflows/release.yml)

@@ -4,7 +4,7 @@
 //   --source hn          only this source (repeatable): localllama, hn
 //   --days 7             first run of a source: how far back to backfill
 //   --refresh-hours 36   every run: re-read recent history so scores settle (0 disables)
-//   --db data/digest.db  where the archive lives
+//   --db PATH            where the archive lives (default: digest.db in the data folder, src/place.ts)
 //   --quiet              only the final report
 //   --progress           also each page read, as a line "progress {json}" on stdout (`pnpm serve` shows it)
 //   --help
@@ -14,10 +14,10 @@
 
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { ArcticClient } from "../src/arctic.ts";
 import { openDb, totals } from "../src/db.ts";
 import { HnClient } from "../src/hn.ts";
+import { dataPaths } from "../src/place.ts";
 import type { Source } from "../src/source.ts";
 import { sync } from "../src/sync.ts";
 
@@ -30,7 +30,7 @@ const defaults = {
   sources: [] as string[],
   days: 7,
   refreshHours: 36,
-  db: fileURLToPath(new URL("../data/digest.db", import.meta.url)),
+  db: dataPaths().db,
   quiet: false,
   progress: false,
 };
@@ -123,7 +123,7 @@ function parseArgs(argv: string[]): typeof defaults {
 function printHelp(): void {
   console.log(
     `usage: node app/sync.ts [--source ${Object.keys(SOURCES).join("|")}]… [--days 7] [--refresh-hours 36]\n` +
-      `                        [--db data/digest.db] [--quiet]`,
+      `                        [--db PATH] [--quiet]`,
   );
 }
 

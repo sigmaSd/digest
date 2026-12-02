@@ -3,7 +3,8 @@
 // goes to the caller's stderr.
 
 import { spawn } from "node:child_process";
-import { join } from "node:path";
+import { dirname } from "node:path";
+import { command } from "./place.ts";
 import { createInterface } from "node:readline";
 import type { SyncStep } from "./sync.ts";
 import { Stopped } from "./summarise.ts";
@@ -12,26 +13,23 @@ import { Stopped } from "./summarise.ts";
 export type SyncProgress = SyncStep & { phase: number; phases: number };
 
 /**
- * Runs `node app/sync.ts --quiet --progress` in digest's folder `root`; resolves when it's done, fails if
- * it fails. `signal` stops it (the sync keeps what it wrote: the archive stays whole); `progress` hears of
+ * Runs digest's sync command (`node app/sync.ts --quiet --progress`, src/place.ts) on the archive `db`;
+ * resolves when it's done, fails if it fails. `signal` stops it (the sync keeps what it wrote: the archive stays whole); `progress` hears of
  * each page it reads.
  */
 export function runSync(
-  root: string,
-  db?: string,
+  db: string,
   signal?: AbortSignal,
   progress?: (step: SyncProgress) => void,
 ): Promise<void> {
   if (signal?.aborted) return Promise.reject(new Stopped());
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      [join(root, "app/sync.ts"), "--quiet", "--progress", ...(db ? ["--db", db] : [])],
-      {
-        cwd: root,
-        stdio: ["ignore", "pipe", "inherit"],
-      },
-    );
+    const sync = command("sync", ["--quiet", "--progress", "--db", db]);
+    const child = spawn(sync.command, sync.args, {
+      cwd: dirname(db),
+      env: { ...process.env, ...sync.env },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
     // its progress lines to `progress`; the rest (the report at the end) to the caller's output
     createInterface({ input: child.stdout! }).on("line", (line) => {
       if (!line.startsWith("progress ")) {

@@ -9,8 +9,8 @@
 //   --prepare-only         write the prompts and stop (run any agent on them by hand, save its JSON as
 //                          <source>.json next to them, then --render-only)
 //   --render-only          don't run the model: render from the <source>.json already there
-//   --db data/digest.db    the archive
-//   --out data/digests     where each day's folder goes
+//   --db PATH              the archive (default: digest.db in the data folder, src/place.ts)
+//   --out PATH             where each day's folder goes (default: digests/ in the data folder)
 //
 // Each day's folder holds, per source, the prompt the model got (<source>.prompt.md), its raw answer
 // (<source>.answer.txt), the parsed summary (<source>.json), and the page: index.html. The folder above gets
@@ -18,21 +18,21 @@
 //
 // Sync first (`pnpm start`): the digest reads only the archive.
 
-import { fileURLToPath } from "node:url";
-import { AGENTS } from "acp-chat";
+import { AGENTS } from "@sigmasd/acp-chat";
 import { openDb } from "../src/db.ts";
 import { makeDay, SOURCES } from "../src/make-day.ts";
 import { yesterday } from "../src/pack.ts";
+import { APP_DIR, dataPaths } from "../src/place.ts";
 import { writer, type Writer } from "../src/summarise.ts";
 
-const root = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
+const paths = dataPaths();
 const options = parseArgs(process.argv.slice(2));
 
 const said = new Map<string, string>();
 const made = await makeDay({
   ...options,
   db: openDb(options.db),
-  root: root(""),
+  root: APP_DIR,
   progress: (_source, progress) => {
     // one line when a source moves on (not for every bit written)
     if (said.get(progress.label) === progress.state) return;
@@ -58,8 +58,8 @@ function parseArgs(argv: string[]) {
     sources: [] as string[],
     prepareOnly: false,
     renderOnly: false,
-    db: root("data/digest.db"),
-    out: root("data/digests"),
+    db: paths.db,
+    out: paths.digests,
   };
   const asked: Partial<Writer> = {};
   for (let index = 0; index < argv.length; index++) {

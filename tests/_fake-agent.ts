@@ -2,7 +2,7 @@
 // effort, and answers every prompt with what it was set up with (as JSON), in two chunks. A prompt ending in
 // "fail" gets the turn refused; one ending in "slow" never answers.
 
-import { RpcPeer } from "acp-chat";
+import { RpcPeer } from "@sigmasd/acp-chat";
 
 const current = { model: "small", effort: "low" };
 let session: Record<string, unknown> = {};

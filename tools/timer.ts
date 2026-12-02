@@ -12,20 +12,17 @@
 // the next one: `systemctl --user list-timers digest-daily`.
 
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { AGENTS } from "acp-chat";
+import { AGENTS } from "@sigmasd/acp-chat";
 import { type Writer } from "../src/summarise.ts";
 import {
+  dailyCommand,
   defaultPlace,
   installTimer,
   removeTimer,
   TIME,
   TIMER,
-  timerNode,
   timerStatus,
 } from "../src/timer.ts";
-
-const root = fileURLToPath(new URL("..", import.meta.url));
 
 const options = { at: "07:00", remove: false };
 const asked: Partial<Writer> = {};
@@ -57,8 +54,7 @@ if (options.remove) {
 }
 
 await installTimer(place, {
-  root,
-  node: timerNode(),
+  ...dailyCommand(),
   path: process.env.PATH ?? "/usr/bin:/bin",
   at: options.at,
   asked,

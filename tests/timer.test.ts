@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterAll, expect, test } from "vite-plus/test";
 import { site } from "../src/site.ts";
 import {
+  dailyCommand,
   installTimer,
   madeIn,
   readUnits,
@@ -58,14 +59,16 @@ Done in 600s.
 Finished digest-daily.service - digest: sync and make the missing daily digests.
 `;
 
-test("timer: the units run app/daily.ts every morning, with only what was pinned", () => {
+test("timer: the units run digest's daily command every morning, with only what was pinned", () => {
   const { service, timer } = timerUnits({
-    root: "/home/me/digest/",
-    node: "/usr/bin/node",
+    exec: ["/opt/Digest/digest", "-e", "import('/x/daily.mjs')"],
+    work: "/home/me/.local/share/digest",
     at: "6:30",
     environment: ["PATH=/usr/bin", 'DIGEST_MODEL=a "quoted" one'],
   });
-  expect(service).toContain("ExecStart=/usr/bin/node /home/me/digest/app/daily.ts");
+  expect(service).toContain(`ExecStart=/opt/Digest/digest -e "import('/x/daily.mjs')"`);
+  expect(service).toContain("WorkingDirectory=/home/me/.local/share/digest");
+  expect(service).toContain("Environment=PATH=/usr/bin");
   expect(service).toContain('Environment="DIGEST_MODEL=a \\"quoted\\" one"');
   expect(timer).toContain("OnCalendar=*-*-* 06:30:00");
   expect(timer).toContain("Persistent=true");
@@ -74,7 +77,12 @@ test("timer: the units run app/daily.ts every morning, with only what was pinned
 test("timer: on, moved (keeping who writes), then off", async () => {
   const calls: string[] = [];
   const place: TimerPlace = { units, stamps, systemd: fakeSystemd(null, calls) };
-  const where = { root: "/home/me/digest/", node: "/usr/bin/node", path: "/usr/bin" };
+  const where = {
+    exec: ["/usr/bin/node", "/home/me/digest/app/daily.ts"],
+    work: "/w",
+    environment: [],
+    path: "/usr/bin",
+  };
   expect((await timerStatus(place)).on).toBe(false);
 
   await installTimer(place, { ...where, at: "07:00", asked: { agent: "claude", model: "sonnet" } });
@@ -107,7 +115,13 @@ test("timer: on, moved (keeping who writes), then off", async () => {
 test("timer: the last run, from systemd and its lines in the journal", async () => {
   await installTimer(
     { units, stamps, systemd: fakeSystemd(null) },
-    { root: "/r/", node: "/usr/bin/node", path: "/usr/bin", at: "07:00" },
+    {
+      exec: ["/usr/bin/node", "/r/app/daily.ts"],
+      work: "/w",
+      environment: [],
+      path: "/usr/bin",
+      at: "07:00",
+    },
   );
   const ok = await timerStatus({
     units,
@@ -217,4 +231,11 @@ test("site: /api/timer reads the timer and sets it, only as asked", async () => 
     }),
   );
   expect(response.status).toBe(404);
+});
+
+test("timer: the daily command from the checkout is Node on app/daily.ts, on the data folder in use", () => {
+  const command = dailyCommand({ PATH: "/usr/bin", DIGEST_DATA: "/somewhere/data" });
+  expect(command.exec.at(-1)).toMatch(/app\/daily\.ts$/);
+  expect(command.work).toBe("/somewhere/data");
+  expect(command.environment).toEqual(["DIGEST_DATA=/somewhere/data"]);
 });

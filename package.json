@@ -2,10 +2,12 @@
   "name": "digest",
   "version": "0.1.0",
   "private": true,
-  "description": "A daily digest of Hacker News and r/LocalLLaMA, from a local SQLite archive of both.",
+  "description": "A daily digest of Hacker News and r/LocalLLaMA, written by your own AI agent from a local archive of both.",
+  "homepage": "https://github.com/sigmaSd/digest",
   "license": "GPL-3.0-or-later",
-  "author": "sigma",
+  "author": "Bedis Nbiba",
   "type": "module",
+  "main": "dist/app/electron.mjs",
   "scripts": {
     "start": "node app/sync.ts",
     "sync": "node app/sync.ts",
@@ -13,20 +15,29 @@
     "chat": "node app/chat.ts",
     "serve": "node app/serve.ts",
     "daily": "node app/daily.ts",
-    "timer": "node tools/timer.ts"
+    "timer": "node tools/timer.ts",
+    "app": "vp pack && electron . --dev",
+    "dist": "node tools/dist-check.ts && vp pack && electron-builder --config shell/electron/builder.yml",
+    "appimage": "vp pack && electron-builder --config shell/electron/builder.yml --linux AppImage",
+    "install-app": "vp run appimage && node tools/install.ts"
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "^0.113.0",
     "@agentclientprotocol/codex-acp": "^2.12.1",
-    "acp-chat": "link:../acp-chat"
+    "@sigmasd/acp-chat": "^0.1.1",
+    "electron-updater": "6.8.11"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
     "typescript": "^7.0.2",
     "vite-plus": "catalog:"
   },
   "engines": {
     "node": ">=24.11"
   },
-  "packageManager": "pnpm@12.24.0"
+  "packageManager": "pnpm@12.24.0",
+  "desktopName": "digest.desktop",
+  "productName": "digest"
 }

@@ -105,9 +105,13 @@ ${
     ? `<p class="partial">So far: this digest covers ${escape(day)} up to ${escape(new Date(page.generated * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))}, and the points and comments of recent posts were still coming in. <button class="remake" type="button" data-date="${escape(page.date)}" hidden>Make it again</button></p>`
     : ""
 }
-${page.sources.map((source) => renderSource(source, page.date)).join("\n")}
+${
+  page.sources.length === 0
+    ? WELCOME
+    : `${page.sources.map((source) => renderSource(source, page.date)).join("\n")}
 <footer>Made ${escape(generated)} from the local archive. Threads are chosen by points + comments, not by the model;
-the model writes the sentences, and every number, title and link comes from the archive.</footer>
+the model writes the sentences, and every number, title and link comes from the archive.</footer>`
+}
 </main>
 <aside class="chat-panel" aria-label="Chat" hidden>
   <div class="chat-head"><strong>Chat</strong><span class="chat-about"></span><button class="chat-close" type="button" aria-label="Close the chat">×</button></div>
@@ -117,6 +121,26 @@ the model writes the sentences, and every number, title and link comes from the 
 </body>
 </html>
 `;
+}
+
+/** The page before any digest (the local server shows it at /): what digest does and how to start. */
+const WELCOME = `<section class="welcome">
+<h2>No digest yet</h2>
+<p>digest keeps Hacker News and r/LocalLLaMA in an archive on this computer, and has your own AI agent (Claude,
+Codex or opencode) write one page per day: the threads worth reading, each with what people said about it.</p>
+<ol>
+<li><strong>Sync</strong> fetches the past week into the archive: a few minutes the first time, no AI.</li>
+<li>Then open the calendar (the date, top left) and click a day to <strong>make</strong> its digest: a minute or
+two. Or turn on <strong>Daily</strong>, and each morning syncs and makes the day before on its own.</li>
+</ol>
+<p class="small">Writing needs one of the agents on this computer, signed in with your own subscription: Claude Code
+with <code>claude-agent-acp</code>, Codex with <code>codex-acp</code> (both: <code>npm install -g
+@agentclientprotocol/claude-agent-acp @agentclientprotocol/codex-acp</code>), or <code>opencode</code>.</p>
+</section>`;
+
+/** That page, for today. */
+export function renderWelcome(today: string): string {
+  return renderPage({ date: today, generated: Math.floor(Date.now() / 1000), sources: [] });
 }
 
 type Context = {
@@ -326,6 +350,7 @@ a { color: inherit; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap;
   padding-top: .55rem; padding-bottom: .55rem; }
 h1 { font-size: 1.1rem; margin: 0; letter-spacing: -.01em; }
+h1 .version { font-size: .7rem; font-weight: 400; color: var(--muted); letter-spacing: 0; }
 .when { display: flex; align-items: center; gap: .5rem; }
 .days { position: relative; display: flex; align-items: center; }
 .step { text-decoration: none; color: var(--muted); font-size: 1.25rem; line-height: 1; padding: .05rem .45rem .2rem;
@@ -427,6 +452,7 @@ h1 { font-size: 1.1rem; margin: 0; letter-spacing: -.01em; }
 @media (prefers-reduced-motion: reduce) { .sync:disabled svg { animation-duration: 4s; } }
 .tabs { display: flex; gap: .25rem; padding: .2rem; border-radius: 999px; background: var(--surface);
   border: 1px solid var(--line); }
+.tabs:empty { display: none; }
 .tab { text-decoration: none; font-size: .88rem; padding: .25rem .8rem; border-radius: 999px; color: var(--muted); }
 .tab[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .source { padding: 1.25rem 0 1rem; scroll-margin-top: 4rem; }
@@ -443,6 +469,11 @@ main.entering { opacity: 0; transition: none; }
 @keyframes day-out-end { to { opacity: 0; transform: translateX(24px); } }
 @keyframes day-in-end { from { opacity: 0; transform: translateX(24px); } }
 @keyframes day-in-start { from { opacity: 0; transform: translateX(-24px); } }
+.welcome { max-width: 40rem; margin: 2.5rem 0 3rem; }
+.welcome h2 { margin: 0 0 .6rem; font-size: 1.35rem; }
+.welcome li { margin: .35rem 0; }
+.welcome .small { font-size: .84rem; color: var(--muted); }
+.welcome code { font-size: .82em; }
 .stats { margin: 0 0 .6rem; font-size: .8rem; color: var(--muted); }
 .partial { margin: 1.1rem 0 0; padding: .55rem .8rem; font-size: .88rem; border: 1px dashed var(--accent);
   border-radius: 10px; background: var(--accent-soft); }
@@ -512,6 +543,17 @@ footer { font-size: .8rem; color: var(--muted); padding: 1.5rem 0 3rem; border-t
   --chat-text: var(--text); --chat-muted: var(--muted); --chat-line: var(--line); --chat-accent: var(--accent);
   --chat-accent-soft: var(--accent-soft); --chat-error: var(--bad); }
 @media (min-width: 76rem) { body.chatting { padding-right: 30rem; } }
+/* In the desktop app (shell/electron/windows.ts) the header is the window's title bar: dragged to move the
+   window, with the window's buttons drawn over its right end in its colour (--bg), and no scrollbar beside them
+   (the page still scrolls with the wheel, touchpad and keys). */
+html.desktop { scrollbar-width: none; }
+html.desktop::-webkit-scrollbar { display: none; }
+html.desktop .top { background: var(--bg); backdrop-filter: none;
+  padding-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))); }
+html.desktop .bar { -webkit-app-region: drag; user-select: none; min-height: env(titlebar-area-height, auto); }
+html.desktop .bar :is(a, button, input, nav, .calendar, .daily-pop) { -webkit-app-region: no-drag; }
+html.desktop .bar input { user-select: text; }
+html.desktop .chat-panel { top: env(titlebar-area-height, 0px); }
 `;
 
 // The page's script, kept free of template literals (it sits inside one). Without script, both sources show
@@ -523,11 +565,15 @@ footer { font-size: .8rem; color: var(--muted); padding: 1.5rem 0 3rem; border-t
 // - Chat: only when the page comes from the local server (`pnpm serve`, app/serve.ts), which answers
 //   /chat/agents and serves acp-chat's <acp-chat> element. Opened from disk, none of it shows.
 const SCRIPT = `
+// in the desktop app (Electron): the header is the window's title bar (STYLE, html.desktop)
+if (/ Electron\\//.test(navigator.userAgent)) document.documentElement.classList.add("desktop");
 // the day shown: its sources and tabs (switching days in place swaps them, see goTo)
 let sources = [...document.querySelectorAll(".source")];
 let tabs = [...document.querySelectorAll(".tab")];
-let current = sources[0].dataset.source;
+// (none on the page before any digest)
+let current = sources[0] ? sources[0].dataset.source : "";
 function show(name, remember) {
+  if (!sources.length) { updateSteps(); return; }
   if (!sources.some((s) => s.dataset.source === name)) name = sources[0].dataset.source;
   current = name;
   for (const s of sources) s.hidden = s.dataset.source !== name;
@@ -985,6 +1031,14 @@ function loadDays() {
     if (!info) return;
     makeable = info.archived; madeBy = info.by; today = info.today; partial = info.partial || partial;
     syncedAt = info.synced;
+    // the desktop app's version, small beside the name
+    const name = document.querySelector("h1");
+    if (info.version && !name.querySelector(".version")) {
+      const small = document.createElement("small");
+      small.className = "version";
+      small.textContent = info.version;
+      name.append(" ", small);
+    }
     canMake = Boolean(info.jobs);
     syncButton.hidden = !canMake;
     showSynced();

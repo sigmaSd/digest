@@ -1,0 +1,64 @@
+// Where digest is and where it keeps its data, the same from the checkout (`node app/serve.ts`, the tests)
+// and from the installed app (Electron, shell/electron/main.ts, its code packed into dist/app/ inside
+// app.asar):
+//
+// - APP_DIR: digest's own files (the prompt, the packed commands): the folder with its package.json.
+// - dataDir(): the archive, the digests, the chats. $DIGEST_DATA if set; else data/ in the checkout, as
+//   always; else, installed, ~/.local/share/digest ($XDG_DATA_HOME).
+// - command(name): one of digest's commands (sync, daily, chat-tools) as its own process: `node
+//   app/<name>.ts` from the checkout, else Electron's own Node on the packed dist/app/<name>.mjs (an
+//   installed app has no other Node to count on).
+
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** digest's folder: the nearest one up from this code with a package.json (the checkout, or app.asar). */
+export const APP_DIR = (() => {
+  let folder = dirname(fileURLToPath(import.meta.url));
+  while (!existsSync(join(folder, "package.json"))) {
+    const up = dirname(folder);
+    if (up === folder) throw new Error("digest's package.json not found");
+    folder = up;
+  }
+  return folder;
+})();
+
+/** Running from an installed package (Electron's app.asar), not the checkout. */
+export const INSTALLED = APP_DIR.endsWith(".asar") || APP_DIR.includes(".asar/");
+
+/** Where the data lives (see the top). */
+export function dataDir(env: Record<string, string | undefined> = process.env): string {
+  if (env.DIGEST_DATA) return env.DIGEST_DATA;
+  if (!INSTALLED) return join(APP_DIR, "data");
+  return join(env.XDG_DATA_HOME || join(homedir(), ".local/share"), "digest");
+}
+
+/** The archive, the day pages, the saved chats, the agents' working folders, all in dataDir(). */
+export function dataPaths(data = dataDir()) {
+  return {
+    data,
+    db: join(data, "digest.db"),
+    digests: join(data, "digests"),
+    chats: join(data, "chats"),
+    /** The chat agents' working folder: empty, nothing there for them to read. */
+    chatWork: join(data, "chat"),
+    /** The digest writers' working folder. */
+    agentWork: join(data, "agent-work"),
+  };
+}
+
+export type Command = { command: string; args: string[]; env: Record<string, string> };
+
+/** One of digest's commands as a process of its own (see the top). */
+export function command(name: "sync" | "daily" | "chat-tools", args: string[] = []): Command {
+  if (process.versions.electron) {
+    return {
+      command: process.execPath,
+      args: [join(APP_DIR, "dist/app", `${name}.mjs`), ...args],
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+    };
+  }
+  return { command: process.execPath, args: [join(APP_DIR, "app", `${name}.ts`), ...args], env: {} };
+}

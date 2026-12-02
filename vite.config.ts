@@ -2,7 +2,9 @@
 //   vp check   format (Oxfmt), lint (Oxlint) and type-check (TypeScript 7) — at commit (.vite-hooks/pre-commit)
 //   vp lint    lint and type-check, no formatting: while editing
 //   vp test    the tests (Vitest), tests/*.test.ts
-//   vp pack    the two commands, one file each → dist/app/ (not needed to run from source: `node app/sync.ts`)
+//   vp pack    the desktop app's main process and the commands it runs, one file each → dist/app/, every
+//              dependency bundled in (the package has no node_modules; Electron is the runtime). Not needed to
+//              run from source: `node app/sync.ts`, `pnpm serve`.
 
 import { defineConfig } from "vite-plus";
 
@@ -21,12 +23,21 @@ export default defineConfig({
     include: ["tests/*.test.ts"],
   },
   pack: {
-    entry: { sync: "app/sync.ts", digest: "app/digest.ts" },
+    entry: {
+      electron: "shell/electron/main.ts",
+      // run by the app as their own processes, with Electron's Node (src/place.ts command())
+      sync: "app/sync.ts",
+      daily: "app/daily.ts",
+      "chat-tools": "app/chat-tools.ts",
+    },
     outDir: "dist/app",
     format: "esm",
     platform: "node",
     target: "node24",
     clean: true,
     dts: false,
+    deps: { alwaysBundle: [/.*/], neverBundle: ["electron"], onlyBundle: false },
+    // the chat panel, which acp-chat's server serves from beside its own code (now this bundle): one file
+    copy: [{ from: "node_modules/@sigmasd/acp-chat/dist/element.mjs", to: "dist/app" }],
   },
 });

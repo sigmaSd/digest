@@ -1,0 +1,67 @@
+# Packaging and releasing digest
+
+The desktop app is digest's local server (src/app-server.ts) and its pages in an Electron window
+(shell/electron/). Its code is packed into `dist/app/` with every dependency bundled in (`vp pack`): the main
+process, and the commands it runs as their own processes with Electron's own Node (`sync`, `daily`,
+`chat-tools`, src/place.ts). The package has no `node_modules`.
+
+## What's in the package, and what isn't
+
+- In it: Electron, `dist/app/` (with acp-chat's chat panel, `element.mjs`, copied there by `vp pack`), the
+  prompt (`prompts/`), the icon.
+- Not in it: the agents. Claude's and Codex's adapters come with hundreds of megabytes of their own (the
+  Claude Code and Codex programs), and they're the user's anyway, signed in with their accounts: the app finds
+  `claude-agent-acp`, `codex-acp` and `opencode` on the PATH. Started from the desktop's menu, the app asks the
+  user's login shell for its PATH first (npm's global folder is often only there). A missing agent is
+  reported with the command that installs it (src/summarise.ts).
+- The data: `~/.local/share/digest` when installed (`$DIGEST_DATA` moves it), `data/` in the checkout.
+  Electron's own files (the window's place, `journal.log`, what the main process printed):
+  `~/.config/digest` (`$DIGEST_USERDATA` moves them).
+- The morning run (src/timer.ts) is a systemd user timer. Installed, it runs the app's own Electron as Node on
+  the packed `daily.mjs`; for the AppImage, which is mounted anew at each start, it runs the AppImage file
+  itself with `-e`, which finds the command in its mount (`$APPDIR`). Tried: the AppImage runs `daily.mjs` and
+  `sync.mjs` that way (December 2026).
+
+## Building
+
+```bash
+vp pack
+npx electron-builder --config shell/electron/builder.yml --linux AppImage deb rpm --x64 --publish never
+```
+
+Everything lands in `dist/packages/`: the AppImage, the .deb, the .rpm, and `latest-linux.yml` (what installed
+copies read to find a new version: the files' names, sizes and sha512). `vp run appimage` builds the AppImage
+alone; `vp run install-app` also installs it for the current user (`~/.local/share/digest-app/`, a menu entry
+and `~/.local/bin/digest`). The .rpm needs `rpm-build` and `libxcrypt-compat` on Fedora (`tools/dist-check.ts`
+says so first); CI builds it on Ubuntu.
+
+The .rpm is built without `/usr/lib/.build-id` links (builder.yml): every Electron app ships the same binaries,
+and two of them installed with dnf would conflict. The release workflow checks there are none.
+
+Screenshots for the README and the notes: `tools/screenshots.ts` (its header says how: the app on a copy of a
+few day pages, captured offscreen, light and dark).
+
+## Releasing
+
+1. Raise `version` in `package.json`. Write `docs/releases/v<version>.md` for the people who use digest, with
+   screenshots (`docs/releases/images/<version>-<what>.webp`) when a change can be seen. `vp test` fails until
+   the notes are there. Check `vp outdated` and `vp pm audit`. Commit, push, wait for Check.
+2. `git tag v<version> && git push origin v<version>`: the Release workflow checks the tag matches `version`,
+   builds the three packages, makes a draft release with the notes, uploads the packages **with**
+   `latest-linux.yml` and the `.blockmap` files, then publishes it.
+
+An update file without the packages it describes (or the other way round) breaks updates: its sizes and hashes
+must match. A tag push rebuilds and replaces (`--clobber`) anything uploaded by hand under the same names.
+
+## Updates, as the user sees them
+
+- The AppImage downloads a new version in the background, checks its hash, and installs it when digest is
+  closed; a notification offers to restart into it now.
+- The .rpm and .deb: a notification says the new version is out, and opens its download page.
+- A copy started from the checkout (`pnpm app`) never asks.
+
+## Tried so far
+
+The AppImage, built on Fedora 45: started, synced from the first-run page, served the chat panel. The .rpm and
+.deb are built by CI only; the release's .rpm was installed with dnf before it was announced (see the release
+notes of each version for what was tried). None of the packages is signed.

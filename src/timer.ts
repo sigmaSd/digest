@@ -11,7 +11,8 @@ import { execFile } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { AGENTS } from "acp-chat";
+import { AGENTS } from "@sigmasd/acp-chat";
+import { APP_DIR, dataDir } from "./place.ts";
 import { writer, type Writer } from "./summarise.ts";
 
 export const TIMER = "digest-daily";
@@ -67,30 +68,37 @@ export const defaultPlace = (): TimerPlace => ({
   systemd: realSystemd,
 });
 
-/** The two unit files: the service (app/daily.ts, with the environment given) and the timer (at `at`). */
-export function timerUnits(options: { root: string; node: string; at: string; environment: string[] }): {
+/** A word of a unit file's command line, quoted when it needs to be (systemd's own quoting). */
+const word = (text: string) =>
+  /^[\w@%+=:,./-]+$/.test(text) ? text : `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+
+/**
+ * The two unit files: the service (digest's daily command, `exec`, in the data folder `work`, with the
+ * environment given) and the timer (at `at`).
+ */
+export function timerUnits(options: { exec: string[]; work: string; at: string; environment: string[] }): {
   service: string;
   timer: string;
 } {
-  const { root, node, at, environment } = options;
+  const { exec, work, at, environment } = options;
   const time = at.padStart(5, "0");
   return {
-    service: `# Written by ${root}src/timer.ts: sync the archive, then make the missing daily digests.
+    service: `# Written by digest (src/timer.ts): sync the archive, then make the missing daily digests.
 [Unit]
 Description=digest: sync and make the missing daily digests
 
 [Service]
 Type=oneshot
-WorkingDirectory=${root}
-${environment.map((line) => `Environment="${line.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`).join("\n")}
-ExecStart=${node} ${root}app/daily.ts
+WorkingDirectory=${work}
+${environment.map((line) => `Environment=${word(line)}`).join("\n")}
+ExecStart=${exec.map(word).join(" ")}
 # a sync and two summaries at most a few hundred MB; never enough to starve the desktop
 MemoryMax=3G
 MemorySwapMax=0
 Nice=10
 TimeoutStartSec=2h
 `,
-    timer: `# Written by ${root}src/timer.ts.
+    timer: `# Written by digest (src/timer.ts).
 [Unit]
 Description=digest: every morning at ${time}
 
@@ -112,18 +120,19 @@ WantedBy=timers.target
  */
 export async function installTimer(
   place: TimerPlace,
-  options: { root: string; node: string; path: string; at: string; asked?: Partial<Writer> },
+  options: DailyCommand & { path: string; at: string; asked?: Partial<Writer> },
 ): Promise<void> {
   if (!TIME.test(options.at)) throw new Error(`Not a time: ${options.at} (HH:MM)`);
   const asked = options.asked ?? {};
   const environment = [
     // the agents' adapters are Node scripts (`#!/usr/bin/env node`), and opencode may be anywhere on PATH
     `PATH=${options.path}`,
+    ...options.environment,
     ...(asked.agent ? [`DIGEST_AGENT=${asked.agent}`] : []),
     ...(asked.model ? [`DIGEST_MODEL=${asked.model}`] : []),
     ...(asked.effort ? [`DIGEST_EFFORT=${asked.effort}`] : []),
   ];
-  const units = timerUnits({ root: options.root, node: options.node, at: options.at, environment });
+  const units = timerUnits({ exec: options.exec, work: options.work, at: options.at, environment });
   mkdirSync(place.units, { recursive: true });
   writeFileSync(join(place.units, `${TIMER}.service`), units.service);
   writeFileSync(join(place.units, `${TIMER}.timer`), units.timer);
@@ -164,8 +173,11 @@ export function readUnits(place: TimerPlace): { at: string | null; asked: Partia
     return null;
   }
   const asked: Partial<Writer> = {};
-  for (const [, key, value] of service.matchAll(/^Environment="DIGEST_(AGENT|MODEL|EFFORT)=(.*)"$/gm)) {
-    asked[key!.toLowerCase() as keyof Writer] = value!;
+  // Environment=DIGEST_MODEL=sonnet, or quoted when it needs to be ("…", with \" and \\ inside)
+  for (const [, quoted, plain] of service.matchAll(/^Environment=(?:"(.*)"|(\S*))$/gm)) {
+    const line = quoted !== undefined ? quoted.replace(/\\(.)/g, "$1") : plain!;
+    const pinned = /^DIGEST_(AGENT|MODEL|EFFORT)=(.*)$/.exec(line);
+    if (pinned) asked[pinned[1]!.toLowerCase() as keyof Writer] = pinned[2]!;
   }
   const at = /^OnCalendar=\*-\*-\* (\d{2}:\d{2}):00$/m.exec(timer)?.[1] ?? null;
   return { at, asked };
@@ -278,8 +290,28 @@ function describe({ agent, model, effort }: Writer): string {
   return [AGENTS[agent]?.().label ?? agent, model, effort && `effort ${effort}`].filter(Boolean).join(" · ");
 }
 
-/** The Node the service runs: the vite-plus shim when it's on PATH (it stays put when Node updates), else this one. */
-export function timerNode(path = process.env.PATH ?? ""): string {
+/** What the service runs: the command line, its folder, and what it needs in its environment. */
+export type DailyCommand = { exec: string[]; work: string; environment: string[] };
+
+/**
+ * digest's daily command (app/daily.ts) as the service runs it, on the data folder in use:
+ * - from the checkout, with Node: the vite-plus shim when it's on PATH (it stays put when Node updates);
+ * - installed, with the app's own Electron as Node (ELECTRON_RUN_AS_NODE) on the packed dist/app/daily.mjs.
+ *   An AppImage runs from a folder mounted anew at each start: the service starts the AppImage file itself,
+ *   which finds the command in its mount ($APPDIR).
+ */
+export function dailyCommand(env: Record<string, string | undefined> = process.env): DailyCommand {
+  const data = [`DIGEST_DATA=${dataDir(env)}`];
+  const work = dataDir(env);
+  if (process.versions.electron) {
+    const asNode = [...data, "ELECTRON_RUN_AS_NODE=1"];
+    if (env.APPIMAGE) {
+      const script = "import(process.env.APPDIR + '/resources/app.asar/dist/app/daily.mjs')";
+      return { exec: [env.APPIMAGE, "-e", script], work, environment: asNode };
+    }
+    return { exec: [process.execPath, join(APP_DIR, "dist/app/daily.mjs")], work, environment: asNode };
+  }
   const shim = join(homedir(), ".local/share/vite-plus/bin/node");
-  return path.split(":").some((folder) => folder === dirname(shim)) ? shim : process.execPath;
+  const onPath = (env.PATH ?? "").split(":").some((folder) => folder === dirname(shim));
+  return { exec: [onPath ? shim : process.execPath, join(APP_DIR, "app/daily.ts")], work, environment: data };
 }

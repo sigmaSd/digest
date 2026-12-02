@@ -2,10 +2,18 @@
 # - a version published less than 3 days ago is not installed (time for a bad release to be caught);
 # - no dependency here runs an install script.
 minimumReleaseAge: 4320
+allowBuilds:
+  # acp-chat's dictation (transcribe-cpp's FFI library): its install script fetches or builds its native part,
+  # which already comes as the prebuilt @koromix/koffi-linux-x64 package (it loads without the script)
+  koffi: false
+  electron-winstaller: false # Windows Squirrel installers: not used. Electron fetches its runtime on first use.
 
 # Vite+ bundles Vite and Vitest: packages asking for them get those same copies (vp toolchain lists them)
 overrides:
   vite@*: "catalog:"
+  # cross-spawn before 7.1.0: a critical advisory (GHSA-ghv9-86vm-4v8m), reached through claude-agent-acp →
+  # claude-agent-sdk → @modelcontextprotocol/sdk, which still ask for ^7.0. Same API; drop this once they move.
+  cross-spawn@<7.1.0: ">=7.1.2"
 catalog:
   # vite-plus 1.8.0 (2026-11-24) bundles Vite 8.3.8001 and Vitest 5.1.1
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
@@ -23,6 +31,8 @@ minimumReleaseAgeExclude:
   - "@vitest/*"
   - tsrs
   - "@tsrs/*"
+  # our own package (github.com/sigmaSd/acp-chat), released by its own CI: no stranger's release to wait out
+  - "@sigmasd/acp-chat"
 
 # Deprecated, and nothing newer to move to yet (1 December 2026): yuku-core and yuku-parser come with the Vite
 # bundled in vite-plus 1.8.0, the latest Vite+. Drop these when a Vite+ release uses "yuku" instead.
@@ -31,10 +41,43 @@ allowedDeprecatedVersions:
   yuku-parser: "0.19.0"
 
 # `vp update --latest` takes every package to its latest major — except these: @types/node describes the Node
-# that runs the code, and Vite+ and the Vite and Vitest it bundles move together with `vp migrate`.
+# that runs the code (the Node inside Electron: it moves only when Electron's does), and Vite+ and the Vite and Vitest it bundles move together with `vp migrate`.
 updateConfig:
   ignoreDependencies:
     - "@types/node"
     - vite-plus
     - vite
     - vitest
+
+# Known and checked, muted so that anything new stands out (exact versions: a newer one would warn again), as
+# in tandem. Deprecated, not dangerous here: old dependencies of Electron's packaging tools (electron-builder →
+# @electron/get, @electron/asar, electron-winstaller), which only run while a package is built; lodash.isequal
+# (electron-updater): unmaintained, not broken. As of December 2026.
+auditConfig:
+  ignoreGhsas:
+    # sprintf-js (moderate, no fixed version): reached only through electron-builder's Electron downloader
+    # (@electron/get → global-agent → roarr), formatting its own log lines while a package is built — not in the app
+    - GHSA-hp3w-g68c-fv3c
+    # minimatch (moderate, fixed only in 11): reached only through electron-builder's packaging tools
+    # (app-builder-lib, @electron/asar, @electron/universal…) while a package is built — not in the app
+    - GHSA-g3hv-75wg-m249
+    - GHSA-c859-jr93-m5j4 # minimatch again (moderate, fixed only in 11): the same tools, the same reason
+    # tar (high, 17 advisories, fixed only in 8): electron-builder 26.18 (app-builder-lib) takes tar ^7, and
+    # uses it only to unpack its own downloads while a package is built — the app never runs it
+    - GHSA-25mm-r35j-6hgm
+    - GHSA-3wwj-8j6r-q339
+    - GHSA-4pf9-5fpx-xmr6
+    - GHSA-6wwr-g865-f46r
+    - GHSA-72fp-85cc-g945
+    - GHSA-7c32-79xj-j3jp
+    - GHSA-98v3-7xjr-fg83
+    - GHSA-ffhw-4r4q-5cwv
+    - GHSA-gvrf-jx37-rjv5
+    - GHSA-hqgx-p3r3-2cfg
+    - GHSA-jmj2-9c5q-vw73
+    - GHSA-mhqm-9wj8-w7r4
+    - GHSA-mpg7-vg3p-wc3m
+    - GHSA-qv2w-fc3h-pm27
+    - GHSA-rgjp-p5j7-w36x
+    - GHSA-wpwg-r92p-fjjh
+    - GHSA-p96f-8xj2-g85p

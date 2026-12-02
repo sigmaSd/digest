@@ -11,13 +11,13 @@
 
 import { mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
-import { Agent, AGENTS, type ChatEvent } from "acp-chat";
+import { Agent, AGENTS, type ChatEvent } from "@sigmasd/acp-chat";
 import { chatSetup } from "../src/chat-setup.ts";
 import { yesterday } from "../src/pack.ts";
+import { APP_DIR, dataPaths } from "../src/place.ts";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const options = { agent: "claude", ref: "", date: yesterday(), db: `${root}data/digest.db` };
+const paths = dataPaths();
+const options = { agent: "claude", ref: "", date: yesterday(), db: paths.db };
 const argv = process.argv.slice(2);
 for (let index = 0; index < argv.length; index++) {
   const [flag, inline] = argv[index]!.split("=", 2);
@@ -40,10 +40,10 @@ if (!makeSpec) {
 }
 
 // The agent's working folder: empty, so there's nothing there for it to read.
-const work = `${root}data/chat`;
+const work = paths.chatWork;
 mkdirSync(work, { recursive: true });
 
-const agent = await Agent.start(makeSpec({ root }), { cwd: work, setup: chatSetup(root, options.db) });
+const agent = await Agent.start(makeSpec({ root: APP_DIR }), { cwd: work, setup: chatSetup(options.db) });
 const session = await agent.newSession();
 console.error(`${agent.name} · digest for ${options.date} · Ctrl+C stops an answer, Ctrl+D quits\n`);
 

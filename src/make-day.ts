@@ -5,7 +5,7 @@
 // (app/serve.ts, src/jobs.ts) both call it; how it's going comes as progress per source.
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { writeDayIndex } from "./days.ts";
 import type { Db } from "./db.ts";
 import { candidates, dayOf, packText, threadsOfDay, type Day, type PackOptions } from "./pack.ts";
@@ -87,7 +87,7 @@ export async function makeDay(options: MakeOptions): Promise<Made> {
   const folder = join(options.out, day.date);
   mkdirSync(folder, { recursive: true });
   // The agents' working folder: empty, so there's nothing there for them to read.
-  const work = join(options.root, "data/agent-work");
+  const work = join(dirname(options.out), "agent-work");
   mkdirSync(work, { recursive: true });
   const template = readFileSync(join(options.root, "prompts/digest.md"), "utf8");
   const now = options.now ?? Math.floor(Date.now() / 1000);

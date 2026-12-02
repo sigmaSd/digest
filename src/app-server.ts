@@ -1,0 +1,165 @@
+// digest's local server, as `pnpm serve` (app/serve.ts) and the desktop app (shell/electron/main.ts) start
+// it: the day pages, the chat (acp-chat, the archive's three read-only tools, saved as it goes), making
+// missing days and syncing (src/jobs.ts), the daily timer (src/timer.ts). Who may use it: src/site.ts.
+
+import { chatServer, AGENTS, claude, codex, opencode } from "@sigmasd/acp-chat";
+import { mkdirSync } from "node:fs";
+import type { Server } from "node:http";
+import { chatSetup } from "./chat-setup.ts";
+import { fullDays } from "./days.ts";
+import { getMeta, openDb } from "./db.ts";
+import { Jobs } from "./jobs.ts";
+import { makeDay } from "./make-day.ts";
+import { serve } from "./node-http.ts";
+import { dayOf } from "./pack.ts";
+import { APP_DIR, dataPaths } from "./place.ts";
+import { runSync, type SyncProgress } from "./run-sync.ts";
+import { site, SYNC } from "./site.ts";
+import { writer, type Writer } from "./summarise.ts";
+import { dailyCommand, defaultPlace, installTimer, readUnits, removeTimer, timerStatus } from "./timer.ts";
+
+export type DigestServerOptions = {
+  /** 0: a free one. */
+  port: number;
+  /** What the browser must hold (the cookie src/site.ts sets from ?token=, or the shell sets itself). */
+  token: string;
+  /** The data folder (src/place.ts dataDir()). */
+  data: string;
+  /** Who writes missing days (the rest: digest's defaults, src/summarise.ts). */
+  asked?: Partial<Writer>;
+  /** The app's version, shown next to its name (the desktop app). */
+  version?: string;
+};
+
+export type DigestServer = { port: number; origin: string; close: () => void };
+
+export async function startDigest(options: DigestServerOptions): Promise<DigestServer> {
+  const paths = dataPaths(options.data);
+  const { agent, model, effort } = writer(options.asked);
+  mkdirSync(paths.chatWork, { recursive: true });
+  mkdirSync(paths.digests, { recursive: true });
+
+  const chat = chatServer({
+    agents: [claude({ root: APP_DIR }), codex({ root: APP_DIR }), opencode({ root: APP_DIR })],
+    cwd: paths.chatWork,
+    setup: chatSetup(paths.db),
+    // every chat saved as it goes, to reopen and go on with (the History in the panel)
+    store: paths.chats,
+  });
+
+  // Making missing days: the archive (read here for which days it has, and by each job), two days at a time.
+  const db = openDb(paths.db);
+  // A job is a day to make, or "sync": the archive brought up to date, no AI (the page's Sync button).
+  const jobs = new Jobs(async (date, progress, signal) => {
+    // A day not over yet, or only just over, needs the archive's latest first.
+    if (date === SYNC || dayOf(date).to > Date.now() / 1000 - 6 * 3600) {
+      const started = Date.now();
+      const report = (state: "syncing" | "done", step?: SyncProgress) =>
+        progress("sync", {
+          label: "Sync",
+          state,
+          seconds: Math.round((Date.now() - started) / 1000),
+          chars: 0,
+          ...(step ? syncDetail(step) : {}),
+        });
+      report("syncing");
+      // a step every page, a few a second: passed on at most twice a second
+      let said = 0;
+      await runSync(paths.db, signal, (step) => {
+        if (Date.now() - said < 500) return;
+        said = Date.now();
+        report("syncing", step);
+      });
+      report("done");
+      archived.at = 0;
+    }
+    if (date === SYNC) return;
+    await makeDay({ date, agent, model, effort, db, out: paths.digests, root: APP_DIR, progress, signal });
+  });
+  let archived: { days: string[]; at: number } = { days: [], at: 0 };
+  const archivedDays = () => {
+    // a minute is fresh enough: a sync adds a day once a day
+    if (Date.now() - archived.at > 60_000) {
+      const counts = db
+        .prepare(
+          "SELECT date(created_utc, 'unixepoch', 'localtime') AS day, COUNT(*) AS posts FROM posts GROUP BY day",
+        )
+        .all() as { day: string; posts: number }[];
+      archived = { days: fullDays(counts), at: Date.now() };
+    }
+    return archived.days;
+  };
+  const by = [AGENTS[agent]!().label, model, effort && `effort ${effort}`].filter(Boolean).join(" · ");
+  const timerPlace = defaultPlace();
+
+  let server: Server | null = null;
+  const port = () => {
+    const address = server?.address();
+    return typeof address === "object" && address ? address.port : options.port;
+  };
+  const handler = site({
+    folder: paths.digests,
+    token: options.token,
+    port,
+    chat: (request) => chat.handle(request),
+    jobs,
+    archived: archivedDays,
+    synced: () => {
+      // the older of the sources' last syncs: the archive is as fresh as that
+      const times = ["hn", "localllama"].map((source) => Number(getMeta(db, `${source}:synced_at`) ?? 0));
+      return Math.min(...times) || null;
+    },
+    by,
+    ...(options.version ? { version: options.version } : {}),
+    // the daily timer, set from the page: as `pnpm timer` would (who writes, pinned there before, stays)
+    timer: {
+      status: () => timerStatus(timerPlace),
+      set: async (on, at) => {
+        if (!on) await removeTimer(timerPlace);
+        else {
+          const asked = readUnits(timerPlace)?.asked ?? {};
+          const path = process.env.PATH ?? "/usr/bin:/bin";
+          await installTimer(timerPlace, { ...dailyCommand(), path, at: at!, asked });
+        }
+        return timerStatus(timerPlace);
+      },
+    },
+  });
+
+  try {
+    server = await serve(handler, "127.0.0.1", options.port);
+  } catch (error) {
+    chat.close();
+    db.close();
+    throw error;
+  }
+  return {
+    port: port(),
+    origin: `http://127.0.0.1:${port()}`,
+    close() {
+      chat.close();
+      server?.close();
+      server?.closeAllConnections();
+      db.close();
+    },
+  };
+}
+
+/** A sync step for the page: "Hacker News comments, up to 18:40 · 1,234 new", and how far overall. */
+function syncDetail(step: SyncProgress): { detail: string; share: number } {
+  const clock = new Date(step.through * 1000).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const when = new Date(step.through * 1000);
+  const day =
+    when.toDateString() === new Date().toDateString()
+      ? ""
+      : ` ${when.toLocaleDateString("en-GB", { weekday: "short" })}`;
+  const span = Math.max(1, step.until - step.since);
+  const within = Math.min(1, Math.max(0, (step.through - step.since) / span));
+  return {
+    detail: `${step.source} ${step.kind}, up to${day} ${clock} · ${step.fresh.toLocaleString("en")} new`,
+    share: (step.phase + within) / step.phases,
+  };
+}

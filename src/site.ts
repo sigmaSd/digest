@@ -1,7 +1,7 @@
 // What the local server (app/serve.ts) answers: the day pages, the list of days, making a missing day with
 // its progress (src/jobs.ts), and the chat's routes (acp-chat's chatServer):
 //
-//   GET  /api/days     {made, archived, partial, today, by, jobs}: the days with a page, the earlier days the
+//   GET  /api/days     {made, archived, partial, today, by, version, jobs}: the days with a page, the earlier days the
 //                      archive has that could be made (or made whole: partial ones), when each partial day
 //                      was made, today, who would write them, the jobs
 //   POST /api/make     {date} → the job (202): make that day, or today so far (the server syncs first)
@@ -24,13 +24,15 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { daysScript, landingPage, listDays, partialDays } from "./days.ts";
 import type { Jobs } from "./jobs.ts";
+import { renderWelcome } from "./render.ts";
 import { TIME, type TimerStatus } from "./timer.ts";
 
 export type SiteOptions = {
   /** data/digests: a folder per day. */
   folder: string;
   token: string;
-  port: number;
+  /** The port it listens on (a function: known only once listening, on a free port). */
+  port: number | (() => number);
   /** The chat's routes: null when the request isn't one of them. */
   chat: (request: Request) => Promise<Response | null>;
   /** Making missing days; without it, there's no /api/make. */
@@ -43,6 +45,8 @@ export type SiteOptions = {
   today?: () => string;
   /** When the archive was last synced (epoch seconds), null if never. */
   synced?: () => number | null;
+  /** The app's version (the desktop app), shown next to its name. */
+  version?: string;
   /** The daily timer (src/timer.ts); without it, there's no /api/timer. */
   timer?: {
     status: () => Promise<TimerStatus>;
@@ -65,13 +69,14 @@ const HEADERS = {
 };
 
 export function site(options: SiteOptions): (request: Request) => Promise<Response> {
-  const hosts = new Set([`127.0.0.1:${options.port}`, `localhost:${options.port}`]);
+  const port = typeof options.port === "function" ? options.port : () => options.port as number;
   const expected = Buffer.from(options.token);
 
   return async (request) => {
     const url = new URL(request.url);
     const host = request.headers.get("host") ?? "";
-    if (!hosts.has(host)) return text(403, "This server only answers on its own address.");
+    if (host !== `127.0.0.1:${port()}` && host !== `localhost:${port()}`)
+      return text(403, "This server only answers on its own address.");
 
     const given = url.searchParams.get("token");
     if (given !== null) {
@@ -101,11 +106,14 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
 
     const days = listDays(options.folder);
     const path = url.pathname;
+    // before any digest: where to start (making days here), or how (without)
+    const first = () =>
+      page(options.jobs ? renderWelcome((options.today ?? localToday)()) : landingPage(days));
     if (path === "/") {
       const latest = days.at(-1);
-      return latest ? redirect(`/${latest}/index.html`) : page(landingPage(days));
+      return latest ? redirect(`/${latest}/index.html`) : first();
     }
-    if (path === "/index.html") return page(landingPage(days));
+    if (path === "/index.html") return days.length ? page(landingPage(days)) : first();
     if (path === "/days.js") {
       return new Response(daysScript(days, partialDays(options.folder)), {
         headers: {
@@ -141,6 +149,7 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
           today,
           synced: options.synced?.() ?? null,
           by: options.by ?? "",
+          version: options.version ?? null,
           jobs: options.jobs?.list() ?? [],
         },
         { headers: { "cache-control": "no-store" } },

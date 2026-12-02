@@ -9,11 +9,12 @@
 // DIGEST_DB names the archive (the chat command sets it).
 
 import { DatabaseSync } from "node:sqlite";
-import { serveTools } from "acp-chat/tools";
+import { serveTools } from "@sigmasd/acp-chat/tools";
 import { bestComments, dayOf, threadsOfDay, type Thread } from "../src/pack.ts";
+import { dataPaths } from "../src/place.ts";
 import type { Comment, Post } from "../src/source.ts";
 
-const db = new DatabaseSync(process.env.DIGEST_DB ?? "data/digest.db", { readOnly: true });
+const db = new DatabaseSync(process.env.DIGEST_DB ?? dataPaths().db, { readOnly: true });
 
 /** Rows a query may return before the answer is cut, so a careless query can't flood the model. */
 const MAX_ROWS = 200;
