@@ -37,6 +37,11 @@ Built to be trusted rather than just read:
   once it's back. Options: `pnpm timer -- --at 06:30` (and `--agent`, `--model`, `--effort` to pin
   another writer), or `--remove` to take it out.
   Its runs: `journalctl --user -u digest-daily`.
+  With `pnpm serve`, the **Daily** button in the header does the same: it shows whether the morning run
+  is on and at what time (dashed when it's off, with a red dot when its last run failed). Its popover
+  says how the last run went (which days it made, or the end of its log), when the next one is, and
+  turns it on, moves it or turns it off. A new time counts from then on: moving it never starts a run
+  at once.
 - **The model writes sentences, never facts.** It answers with JSON (highlights; sections of items with
   a headline, a one-sentence gist, an optional detail and the threads covered) whose sentences cite refs
   like `[hn/50646108]` (a thread) or `[hn/50646108/50647000]` (a comment). The page fills in every

@@ -3,7 +3,8 @@
 // button and an "Ask" on each card, answered by Claude, Codex or opencode through acp-chat, with the same
 // three read-only archive tools as the terminal chat, and saved as they go (data/chats). The calendar also offers the days the archive has
 // but no digest yet: "Make" runs the digest for that day here, its progress shown on the page; today can be
-// made so far (synced first, then marked partial on its page). Who may use it: src/site.ts.
+// made so far (synced first, then marked partial on its page). The "Daily" button turns the morning run
+// (src/timer.ts) on and off and says how its last one went. Who may use it: src/site.ts.
 //
 //   --port 8730
 //   --agent codex          who makes missing days (also $DIGEST_AGENT), as in `pnpm digest`
@@ -29,6 +30,7 @@ import { dayOf } from "../src/pack.ts";
 import { writer, type Writer } from "../src/summarise.ts";
 import { serve } from "../src/node-http.ts";
 import { site, SYNC } from "../src/site.ts";
+import { defaultPlace, installTimer, readUnits, removeTimer, timerNode, timerStatus } from "../src/timer.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const options = {
@@ -127,6 +129,27 @@ const handler = site({
     return Math.min(...times) || null;
   },
   by,
+  // the daily timer, set from the page: as `pnpm timer` would (who writes, pinned there before, stays)
+  timer: (() => {
+    const place = defaultPlace();
+    return {
+      status: () => timerStatus(place),
+      set: async (on: boolean, at?: string) => {
+        if (!on) await removeTimer(place);
+        else {
+          const asked = readUnits(place)?.asked ?? {};
+          await installTimer(place, {
+            root,
+            node: timerNode(),
+            path: process.env.PATH ?? "/usr/bin:/bin",
+            at: at!,
+            asked,
+          });
+        }
+        return timerStatus(place);
+      },
+    };
+  })(),
 });
 
 try {

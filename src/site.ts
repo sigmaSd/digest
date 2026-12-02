@@ -8,6 +8,8 @@
 //   POST /api/sync     the archive brought up to date, no AI: a job like a day's, named "sync"
 //   POST /api/stop     {date}: stop making that day, or the sync (waiting or under way); it stays as it was
 //   GET  /api/events   the jobs, as server-sent events, each time one moves on
+//   GET  /api/timer    the daily timer (src/timer.ts): on or not, when, its last run and the next
+//   POST /api/timer    {on: true, at: "07:00"} turns it on (or moves it), {on: false} off → the timer
 //
 // The chat and the jobs drive your own agents on your subscriptions, so only you get in:
 //
@@ -22,6 +24,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { daysScript, landingPage, listDays, partialDays } from "./days.ts";
 import type { Jobs } from "./jobs.ts";
+import { TIME, type TimerStatus } from "./timer.ts";
 
 export type SiteOptions = {
   /** data/digests: a folder per day. */
@@ -40,6 +43,12 @@ export type SiteOptions = {
   today?: () => string;
   /** When the archive was last synced (epoch seconds), null if never. */
   synced?: () => number | null;
+  /** The daily timer (src/timer.ts); without it, there's no /api/timer. */
+  timer?: {
+    status: () => Promise<TimerStatus>;
+    /** On at `at` (HH:MM), or off. */
+    set: (on: boolean, at?: string) => Promise<TimerStatus>;
+  };
 };
 
 /** The sync job's name among the days' (POST /api/sync). */
@@ -174,6 +183,29 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
       return options.jobs.stop(date)
         ? new Response(null, { status: 204 })
         : text(404, `Nothing being made for ${date}.`);
+    }
+    if (path === "/api/timer") {
+      const timer = options.timer;
+      if (!timer) return text(404, "The daily timer isn't on offer here.");
+      const fresh = { headers: { "cache-control": "no-store" } };
+      try {
+        if (request.method === "GET") return Response.json(await timer.status(), fresh);
+        if (request.method !== "POST") return text(405, "GET or POST.");
+        if (!(request.headers.get("content-type") ?? "").startsWith("application/json"))
+          return text(415, "Send JSON.");
+        let asked: { on?: unknown; at?: unknown } = {};
+        try {
+          asked = (await request.json()) as typeof asked;
+        } catch {
+          // not JSON: refused below
+        }
+        if (asked.on === false) return Response.json(await timer.set(false), fresh);
+        if (asked.on !== true || typeof asked.at !== "string" || !TIME.test(asked.at))
+          return text(400, 'On at what time? {"on": true, "at": "07:00"}, or {"on": false}');
+        return Response.json(await timer.set(true, asked.at), fresh);
+      } catch (error) {
+        return text(500, `systemd said: ${(error as Error).message}`);
+      }
     }
     if (path === "/api/events" && request.method === "GET") {
       const jobs = options.jobs;

@@ -89,6 +89,10 @@ export function renderPage(page: Page): string {
     </div>
     <div class="actions">
       <nav class="tabs">${tabs}</nav>
+      <div class="daily-box">
+        <button class="daily" type="button" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Daily</span></button>
+        <div class="daily-pop" role="dialog" aria-label="The morning run" hidden></div>
+      </div>
       <button class="sync" type="button" title="Fetch the new posts and comments now (no AI)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/></svg>Sync</button>
       <button class="ask-day" type="button" data-context="${escape(dayContext)}" hidden>Chat</button>
     </div>
@@ -382,6 +386,36 @@ h1 { font-size: 1.1rem; margin: 0; letter-spacing: -.01em; }
 .ask-day { font: inherit; font-size: .88rem; padding: .28rem .9rem; border-radius: 999px; border: 1px solid var(--accent);
   color: var(--accent); background: none; cursor: pointer; }
 .ask-day:hover, body.chatting .ask-day { background: var(--accent-soft); }
+.daily-box { position: relative; }
+.daily { display: inline-flex; align-items: center; gap: .3rem; font: inherit; font-size: .88rem; padding: .28rem .75rem;
+  border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: none; cursor: pointer;
+  position: relative; font-variant-numeric: tabular-nums; }
+.daily svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+  stroke-linejoin: round; }
+.daily:hover, .daily[aria-expanded="true"] { color: var(--text); background: var(--surface); }
+.daily.off { border-style: dashed; }
+.daily.running svg { color: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
+/* the last morning run failed: a dot, until a run goes well */
+.daily.failed::after { content: ""; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--bad); border: 2px solid var(--bg); }
+.daily-pop { position: absolute; top: calc(100% + .45rem); right: 0; z-index: 3; width: 21rem; max-width: calc(100vw - 32px);
+  padding: .75rem .85rem; font-size: .86rem; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 10px 30px rgb(0 0 0 / .14); }
+.daily-pop p { margin: 0 0 .5rem; }
+.daily-pop .small { font-size: .8rem; color: var(--muted); }
+.daily-pop .bad { color: var(--bad); }
+.daily-pop pre { margin: 0 0 .55rem; padding: .45rem .55rem; max-height: 10rem; overflow: auto; font-size: .72rem;
+  white-space: pre-wrap; word-break: break-word; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
+.daily-set { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .65rem 0 .55rem; padding-top: .65rem;
+  border-top: 1px solid var(--line); }
+.daily-set input { font: inherit; font-size: .84rem; padding: .18rem .4rem; color: var(--text); background: var(--raised);
+  border: 1px solid var(--line); border-radius: 7px; }
+.daily-set button { font: inherit; font-size: .8rem; padding: .25rem .75rem; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--line); color: var(--text); background: var(--raised); }
+.daily-set .go { border-color: var(--accent); color: var(--surface); background: var(--accent); font-weight: 600; }
+.daily-set button:disabled { opacity: .55; cursor: default; }
+.daily-set .off-button { margin-left: auto; }
+.daily-pop .note { margin: 0; font-size: .75rem; color: var(--muted); }
 .sync { display: inline-flex; align-items: center; gap: .3rem; font: inherit; font-size: .88rem; padding: .28rem .75rem;
   border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: none; cursor: pointer; }
 .sync svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
@@ -556,7 +590,7 @@ document.querySelector(".to-today").addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (event.target.closest("input, textarea, select, [contenteditable], acp-chat")) return;
-  if (event.key === "Escape") { openCalendar(false); return; }
+  if (event.key === "Escape") { openCalendar(false); openDaily(false); return; }
   // from the day on its way, if one is (keys pressed faster than a slide), else the day shown
   const from = heading || date;
   const day = event.key === "ArrowLeft" ? days.filter((d) => d < from).at(-1) :
@@ -613,7 +647,8 @@ function drawCalendar() {
   if (makeable.length || today) {
     html += '<p class="cal-note">' + (makeable.length ? "Dashed: archived, no digest yet. " : "") +
       (today ? "Today can be made so far. " : "") + "Click one to make it." +
-      (Object.keys(partial).length ? " Outlined: made before the day was over." : "") + "</p>";
+      (Object.keys(partial).length ? " Outlined: made before the day was over." : "") +
+      (timer && timer.available && !timer.on ? " The morning run is off: days are made only when you ask (Daily)." : "") + "</p>";
   }
   if (asking) {
     html += '<div class="cal-ask"><p>Make ' + (asking === today ? "<strong>today so far</strong>" :
@@ -822,6 +857,128 @@ function showSynced() {
   syncButton.title = "Fetch the new posts and comments now (no AI)" +
     (syncedAt ? ". Last synced " + new Date(syncedAt * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
 }
+// The morning run (the daily timer, src/timer.ts): the Daily button says whether it's on and when, with a
+// dot when its last run failed; its popover says how that run went and the next, and turns it on, moves it
+// or turns it off. Only when served and the server offers it (/api/timer).
+const dailyBox = document.querySelector(".daily-box");
+const dailyButton = dailyBox.querySelector(".daily");
+const dailyPop = dailyBox.querySelector(".daily-pop");
+let timer = null;
+let timerBusy = false;
+let timerError = "";
+let typedAt = null; // a time typed in the popover, kept while it's redrawn
+const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function when(seconds) {
+  const d = new Date(seconds * 1000);
+  const near = (shift) => { const n = new Date(); n.setDate(n.getDate() + shift); return n.toDateString(); };
+  const name = d.toDateString() === near(0) ? "today" : d.toDateString() === near(-1) ? "yesterday" :
+    d.toDateString() === near(1) ? "tomorrow" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  return name + " " + clock(seconds);
+}
+const took = (seconds) => (seconds < 90 ? seconds + " s" : Math.round(seconds / 60) + " min");
+const shortDay = (day) => new Date(day + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+let timerDrawn = "";
+function drawDaily() {
+  if (!timer) return;
+  timerDrawn = JSON.stringify(timer);
+  const failed = Boolean(timer.on && timer.last && !timer.last.ok && !timer.running);
+  dailyButton.hidden = false;
+  dailyButton.classList.toggle("off", !timer.on);
+  dailyButton.classList.toggle("failed", failed);
+  dailyButton.classList.toggle("running", timer.running);
+  dailyButton.querySelector("span").textContent = timer.on ? "Daily " + timer.at : "Daily: off";
+  dailyButton.title = !timer.available ? "The morning run isn't available here" : timer.running ? "The morning run is under way" :
+    failed ? "The last morning run failed" : timer.on ? "Every morning at " + timer.at + ": sync, then make the missing days" :
+    "The morning run is off: days are made only when you ask";
+  if (dailyPop.hidden) return;
+  let html;
+  if (!timer.available) {
+    html = "<p><strong>The morning run can't be set up here.</strong></p>" +
+      '<p class="small">It needs systemd user timers (Linux). Run <code>pnpm daily</code> yourself instead, or make days from the calendar.</p>';
+  } else {
+    html = timer.on ? "<p><strong>Every morning at " + esc(timer.at) + "</strong></p>" :
+      "<p><strong>The morning run is off.</strong> Days are made only when you ask: Sync, or Make in the calendar.</p>";
+    html += '<p class="small">' + (timer.on ? "Syncs" : "Turned on, it syncs") + " the archive, then makes the past week's missing days, written by " + esc(timer.by) + ".</p>";
+    const last = timer.last;
+    if (timer.on) {
+      if (timer.running && last) html += "<p>Running now, since " + when(last.started) + ".</p>";
+      else if (last && last.ok) {
+        html += "<p>Last run " + when(last.started) + ": done" + (last.ended ? " in " + took(last.ended - last.started) : "") + ", " +
+          (last.made.length ? "made " + last.made.map(shortDay).join(", ") : "nothing was missing") + ".</p>";
+      } else if (last) {
+        html += '<p class="bad">Last run ' + when(last.started) + " failed" + (last.ended ? " after " + took(last.ended - last.started) : "") +
+          (last.made.length ? " (it made " + last.made.map(shortDay).join(", ") + ")" : "") + ".</p>" +
+          (last.log && last.log.length ? "<pre></pre>" : "");
+      } else html += "<p>Not run since it was turned on.</p>";
+      if (timer.next && !timer.running) html += "<p>Next: " + when(timer.next) + ".</p>";
+    }
+    const at = typedAt || timer.at || "07:00";
+    html += '<div class="daily-set"><input type="time" value="' + esc(at) + '" aria-label="At what time"' + (timerBusy ? " disabled" : "") + ">" +
+      '<button type="button" class="go" data-daily="on"' + (timerBusy || (timer.on && at === timer.at) ? " disabled" : "") + ">" +
+      (timer.on ? "Change time" : "Turn on") + "</button>" +
+      (timer.on ? '<button type="button" class="off-button" data-daily="off"' + (timerBusy ? " disabled" : "") + ">Turn off</button>" : "") +
+      "</div>";
+    if (timerError) html += '<p class="bad error"></p>';
+    html += '<p class="note">It runs while you\\'re logged in; a morning missed (off or asleep) runs once the computer is back.</p>';
+  }
+  dailyPop.innerHTML = html;
+  // the log and the error as text (they can quote anything)
+  const log = dailyPop.querySelector("pre");
+  if (log) log.textContent = timer.last.log.join("\\n");
+  const error = dailyPop.querySelector(".error");
+  if (error) error.textContent = timerError;
+}
+function loadTimer() {
+  return fetch("/api/timer").then((response) => (response.ok ? response.json() : null)).then((status) => {
+    if (!status) return;
+    // redrawn only when something changed, and not under the cursor of someone setting a time
+    timer = status;
+    if (JSON.stringify(status) === timerDrawn || dailyPop.contains(document.activeElement)) return;
+    drawDaily();
+    if (!calendar.hidden) drawCalendar();
+  }).catch(() => {});
+}
+function openDaily(open) {
+  dailyPop.hidden = !open;
+  dailyButton.setAttribute("aria-expanded", String(open));
+  if (!open) { typedAt = null; timerError = ""; return; }
+  drawDaily();
+  loadTimer();
+}
+async function setTimer(on) {
+  const field = dailyPop.querySelector("input");
+  const at = field ? field.value : "07:00";
+  timerBusy = true; timerError = ""; drawDaily();
+  try {
+    const response = await fetch("/api/timer", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(on ? { on: true, at: at } : { on: false }) });
+    if (!response.ok) throw new Error((await response.text()).trim());
+    timer = await response.json();
+    typedAt = null;
+  } catch (error) { timerError = String(error.message || error); }
+  timerBusy = false;
+  drawDaily();
+  if (!calendar.hidden) drawCalendar();
+}
+dailyButton.addEventListener("click", () => openDaily(dailyPop.hidden));
+dailyPop.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-daily]");
+  if (button) setTimer(button.dataset.daily === "on");
+});
+dailyPop.addEventListener("input", (event) => {
+  if (event.target.matches("input[type=time]")) {
+    typedAt = event.target.value;
+    const go = dailyPop.querySelector('[data-daily="on"]');
+    if (go && timer && timer.on) go.disabled = timerBusy || !typedAt || typedAt === timer.at;
+  }
+});
+document.addEventListener("click", (event) => {
+  if (!dailyPop.hidden && !event.composedPath().includes(dailyBox)) openDaily(false);
+});
+// how the morning went, kept current: often while it runs and the popover is open, else now and then
+setInterval(() => { if (timer && (!dailyPop.hidden || timer.running)) loadTimer(); }, 15000);
+setInterval(() => { if (timer) loadTimer(); }, 300000);
+
 let listening = false;
 function loadDays() {
   return fetch("/api/days").then((response) => (response.ok ? response.json() : null)).then((info) => {
@@ -831,6 +988,7 @@ function loadDays() {
     canMake = Boolean(info.jobs);
     syncButton.hidden = !canMake;
     showSynced();
+    if (canMake) loadTimer();
     showRemake();
     for (const d of info.made) if (!days.includes(d)) days.push(d);
     days.sort();
