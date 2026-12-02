@@ -50,8 +50,10 @@ jobs:
       - name: The draft release, with the packages and their update files
         env:
           GH_TOKEN: ${{ github.token }}
-        # never a bare *.yml: it would upload builder-debug.yml too
+        # never a bare *.yml: it would upload builder-debug.yml too. No .blockmap at all for these three (the
+        # AppImage carries its own inside), hence nullglob: a pattern that matches nothing is left out.
         run: |
+          shopt -s nullglob
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft \
             --title "digest ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
           gh release upload "$GITHUB_REF_NAME" dist/packages/*.{AppImage,deb,rpm,blockmap} dist/packages/latest-linux.yml --clobber
