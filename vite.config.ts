@@ -29,6 +29,9 @@ export default defineConfig({
       sync: "app/sync.ts",
       daily: "app/daily.ts",
       "chat-tools": "app/chat-tools.ts",
+      // the ACP adapters, run on Electron's Node over the user's own Claude Code and Codex (src/agents.ts)
+      "claude-agent-acp": "node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
+      "codex-acp": "node_modules/@agentclientprotocol/codex-acp/dist/index.js",
     },
     outDir: "dist/app",
     format: "esm",
@@ -37,7 +40,5 @@ export default defineConfig({
     clean: true,
     dts: false,
     deps: { alwaysBundle: [/.*/], neverBundle: ["electron"], onlyBundle: false },
-    // the chat panel, which acp-chat's server serves from beside its own code (now this bundle): one file
-    copy: [{ from: "node_modules/@sigmasd/acp-chat/dist/element.mjs", to: "dist/app" }],
   },
 });

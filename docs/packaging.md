@@ -7,13 +7,15 @@ process, and the commands it runs as their own processes with Electron's own Nod
 
 ## What's in the package, and what isn't
 
-- In it: Electron, `dist/app/` (with acp-chat's chat panel, `element.mjs`, copied there by `vp pack`), the
-  prompt (`prompts/`), the icon.
-- Not in it: the agents. Claude's and Codex's adapters come with hundreds of megabytes of their own (the
-  Claude Code and Codex programs), and they're the user's anyway, signed in with their accounts: the app finds
-  `claude-agent-acp`, `codex-acp` and `opencode` on the PATH. Started from the desktop's menu, the app asks the
-  user's login shell for its PATH first (npm's global folder is often only there). A missing agent is
-  reported with the command that installs it (src/summarise.ts).
+- In it: Electron, `dist/app/` (acp-chat's chat panel comes inside its code), the prompt (`prompts/`), the
+  icon.
+- The agents: their ACP adapters are in it (`dist/app/claude-agent-acp.mjs`, `codex-acp.mjs`: 6 MB, packed by
+  `vp pack`), run on Electron's own Node over the user's own Claude Code and Codex (`CLAUDE_CODE_EXECUTABLE`,
+  `CODEX_PATH`), which are not (some 800 MB, and theirs anyway, signed in with their accounts and updating
+  themselves). acp-chat (0.2.0: `claude({ adapter, node })`) finds those programs on PATH and where their
+  installers put them (an app started from the menu may not have them on PATH); opencode speaks ACP itself. A
+  program not found is shown as not installed in the chat, with where to get it, and so is the digest
+  writer's error (src/agents.ts).
 - The data: `~/.local/share/digest` when installed (`$DIGEST_DATA` moves it), `data/` in the checkout.
   Electron's own files (the window's place, `journal.log`, what the main process printed):
   `~/.config/digest` (`$DIGEST_USERDATA` moves them).
@@ -61,6 +63,9 @@ must match. A tag push rebuilds and replaces (`--clobber`) anything uploaded by 
 - A copy started from the checkout (`pnpm app`) never asks.
 
 ## Tried so far
+
+0.1.1 (December 2026, Fedora 45): from the checkout with Electron, Claude and Codex answered through the
+bundled adapters, and the chat's archive tools ran on Electron's Node.
 
 0.1.0 (December 2026, Fedora 45): the AppImage built locally, started, synced from the first-run page, served
 the chat panel, and ran its packed `daily` and `sync` commands the way the timer does. The release's .rpm

@@ -4,7 +4,8 @@
 // strangers, and nothing in them can make it read a file, run a command or open a page. Each agent's own
 // lockdown applies too (acp-chat's src/agents.ts), and the policy refuses every tool call.
 
-import { Agent, AGENTS, type AgentSpec, type ChatEvent, type SessionOption } from "@sigmasd/acp-chat";
+import { Agent, type AgentSpec, type ChatEvent, type SessionOption } from "@sigmasd/acp-chat";
+import { agentSpec } from "./agents.ts";
 
 /** Who writes the digests unless told otherwise. */
 export const DEFAULTS = { agent: "codex", model: "gpt-6.2-sol", effort: "high" };
@@ -67,14 +68,11 @@ export type Summarised = {
 
 /** Runs one prompt through a fresh agent and gives back its whole answer. */
 export async function summarise(prompt: string, options: SummariseOptions): Promise<Summarised> {
-  const spec = typeof options.agent === "string" ? specFor(options.agent, options.root) : options.agent;
+  const spec = typeof options.agent === "string" ? agentSpec(options.agent) : options.agent;
   if (options.signal?.aborted) throw new Stopped();
   const agent = await Agent.start(spec, {
     cwd: options.cwd,
     setup: { instructions: INSTRUCTIONS, toolServers: [] },
-  }).catch((error: Error) => {
-    // acp-chat's "can't start …: spawn … ENOENT": the adapter isn't there
-    throw /\bENOENT\b/.test(error.message) ? new Error(missing(spec.id, spec.label)) : error;
   });
   // Stop: the agent closed, whatever it's doing (each summary has its own); what's under way fails, below.
   const stop = () => agent.close();
@@ -110,24 +108,6 @@ export async function summarise(prompt: string, options: SummariseOptions): Prom
     options.signal?.removeEventListener("abort", stop);
     agent.close();
   }
-}
-
-/** How to install each agent, for the message when it isn't there (the desktop app finds them on PATH). */
-const INSTALL: Record<string, string> = {
-  claude: "npm install -g @agentclientprotocol/claude-agent-acp (with Claude Code signed in)",
-  codex: "npm install -g @agentclientprotocol/codex-acp (with Codex signed in)",
-  opencode: "opencode, from https://opencode.ai",
-};
-
-/** The message when an agent's adapter isn't installed. */
-export function missing(id: string, label: string): string {
-  return `${label} isn't installed here: ${INSTALL[id] ?? `its ACP adapter, on PATH`}`;
-}
-
-function specFor(id: string, root: string): AgentSpec {
-  const make = AGENTS[id];
-  if (!make) throw new Error(`no agent "${id}" (${Object.keys(AGENTS).join(", ")})`);
-  return make({ root });
 }
 
 /**

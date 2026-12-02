@@ -133,9 +133,9 @@ Codex or opencode) write one page per day: the threads worth reading, each with 
 <li>Then open the calendar (the date, top left) and click a day to <strong>make</strong> its digest: a minute or
 two. Or turn on <strong>Daily</strong>, and each morning syncs and makes the day before on its own.</li>
 </ol>
-<p class="small">Writing needs one of the agents on this computer, signed in with your own subscription: Claude Code
-with <code>claude-agent-acp</code>, Codex with <code>codex-acp</code> (both: <code>npm install -g
-@agentclientprotocol/claude-agent-acp @agentclientprotocol/codex-acp</code>), or <code>opencode</code>.</p>
+<p class="small">Writing needs one of the agents' programs on this computer, signed in with your own subscription:
+<a href="https://github.com/openai/codex">Codex</a> (the default), <a href="https://github.com/anthropics/claude-code">Claude
+Code</a> or <a href="https://opencode.ai">opencode</a>. digest finds them where their installers put them.</p>
 </section>`;
 
 /** That page, for today. */

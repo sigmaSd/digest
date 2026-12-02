@@ -16,11 +16,12 @@ Download the package for your system from the [latest release](https://github.co
 the `.rpm` (Fedora: `sudo dnf install ./digest-*.rpm`), the `.deb` (Debian, Ubuntu), or the `.AppImage` (any
 Linux; it updates itself). Linux only for now.
 
-digest writes with an agent you already use, signed in with your own account (no API keys):
+digest writes with an agent you already use, signed in with your own account (no API keys): it brings the
+small adapters that let it talk to them, and runs your own program, found where its installer put it.
 
-- **Codex** (the default writer: gpt-6.2-sol, effort high): `npm install -g @agentclientprotocol/codex-acp`
-- **Claude Code**: `npm install -g @agentclientprotocol/claude-agent-acp`
-- **opencode**: [opencode.ai](https://opencode.ai), on your PATH (free models included)
+- **[Codex](https://github.com/openai/codex)**, the default writer (gpt-6.2-sol, effort high)
+- **[Claude Code](https://github.com/anthropics/claude-code)**
+- **[opencode](https://opencode.ai)** (free models included)
 
 ## Using it
 

@@ -10,7 +10,6 @@
 // Electron's own files (the window's place, journal.log). Tests and screenshots set both.
 
 import { app, type BrowserWindow, dialog, Menu, Notification, session, shell } from "electron";
-import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createWriteStream, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -55,26 +54,6 @@ function journal() {
   }
 }
 
-/**
- * The agents (claude-agent-acp, codex-acp, opencode) are found on PATH, and an app started from the desktop's
- * menu has the session's PATH, without what the user's shell adds (npm's global folder, ~/.local/bin…). Their
- * login shell says what it is; its folders go first. A shell that doesn't answer in a few seconds changes
- * nothing.
- */
-function userPath(): Promise<void> {
-  const login = process.env.SHELL || "/bin/sh";
-  return new Promise((resolve) => {
-    execFile(login, ["-ilc", "printenv PATH"], { timeout: 5000 }, (error, stdout) => {
-      const said = error ? "" : (stdout.trim().split("\n").at(-1) ?? "");
-      if (said.includes("/")) {
-        const have = (process.env.PATH ?? "").split(":");
-        process.env.PATH = [...new Set([...said.split(":"), ...have])].filter(Boolean).join(":");
-      }
-      resolve();
-    });
-  });
-}
-
 /** A new version: installed by itself (AppImage) when digest closes, or for a .rpm/.deb, its download page. */
 function tell(title: string, body: string, click: () => void) {
   if (!Notification.isSupported()) return;
@@ -101,7 +80,6 @@ async function main() {
   ses.setPermissionRequestHandler((_wc, permission, done) => done(allowed.has(permission)));
   ses.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
 
-  await userPath();
   const token = randomBytes(16).toString("hex");
   const server = await startDigest({ port: 0, token, data: dataDir(), version: app.getVersion() });
   await ses.cookies.set({

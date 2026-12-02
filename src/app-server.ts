@@ -2,9 +2,10 @@
 // it: the day pages, the chat (acp-chat, the archive's three read-only tools, saved as it goes), making
 // missing days and syncing (src/jobs.ts), the daily timer (src/timer.ts). Who may use it: src/site.ts.
 
-import { chatServer, AGENTS, claude, codex, opencode } from "@sigmasd/acp-chat";
+import { chatServer, AGENTS } from "@sigmasd/acp-chat";
 import { mkdirSync } from "node:fs";
 import type { Server } from "node:http";
+import { agentSpecs } from "./agents.ts";
 import { chatSetup } from "./chat-setup.ts";
 import { fullDays } from "./days.ts";
 import { getMeta, openDb } from "./db.ts";
@@ -40,7 +41,8 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
   mkdirSync(paths.digests, { recursive: true });
 
   const chat = chatServer({
-    agents: [claude({ root: APP_DIR }), codex({ root: APP_DIR }), opencode({ root: APP_DIR })],
+    // looked for once, at start: a program installed later is found at the next start
+    agents: agentSpecs(),
     cwd: paths.chatWork,
     setup: chatSetup(paths.db),
     // every chat saved as it goes, to reopen and go on with (the History in the panel)
