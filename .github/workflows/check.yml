@@ -1,6 +1,5 @@
-# Every push and pull request: format, lint, types (vp check), the tests, and the app packed: what the release
-# workflow packages must pass here first. Linux only: digest's daily run is a systemd user timer, and only Linux
-# packages are made.
+# Every push and pull request: format, lint, types (vp check, once), then the tests and the app packed on
+# Linux, Windows and macOS: what the release workflow packages must pass here first.
 # Actions are pinned by commit (supply-chain safety), with their version in a comment.
 name: Check
 on:
@@ -14,8 +13,16 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 (pnpm version: package.json packageManager)
@@ -24,6 +31,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vp check
+      - if: runner.os == 'Linux'
+        run: pnpm exec vp check
       - run: pnpm exec vp test
       - run: pnpm exec vp pack

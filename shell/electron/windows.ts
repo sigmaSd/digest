@@ -80,7 +80,10 @@ export function openWindow(origin: string, icon: string): BrowserWindow {
     backgroundColor: background(),
     autoHideMenuBar: true,
     titleBarStyle: "hidden",
-    ...(process.platform === "darwin" ? {} : { titleBarOverlay: titleBar() }),
+    // macOS: its own buttons, on the left, centred in the header's bar (the page leaves them room: html.mac)
+    ...(process.platform === "darwin"
+      ? { trafficLightPosition: { x: 18, y: Math.round(TOPBAR_HEIGHT / 2) - 8 } }
+      : { titleBarOverlay: titleBar() }),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: true },
   });
   themed = win;

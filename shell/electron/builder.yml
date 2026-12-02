@@ -2,8 +2,10 @@
 # Electron, digest's code packed into dist/app/ (the main process, and the commands it runs with Electron's own
 # Node: sync, daily, chat-tools), the prompt and the icon. No node_modules: everything is bundled. The agents
 # (claude-agent-acp, codex-acp, opencode) are not in it: they're the user's, found on PATH.
-# Linux only: the daily run is a systemd user timer, and only Linux packages have been built and run (December
-# 2026). The .rpm needs rpm-build and libxcrypt-compat on the machine that builds it (tools/dist-check.ts).
+# Linux packages are built on Linux, Windows and macOS ones on those systems (in CI, one runner each:
+# .github/workflows/release.yml). The .rpm needs rpm-build and libxcrypt-compat on the machine that builds it
+# (tools/dist-check.ts). Only the Linux ones have been run so far (December 2026). The morning run (a systemd
+# user timer) is Linux only: elsewhere the Daily button says it isn't available.
 
 appId: io.github.sigmasd.digest
 productName: digest
@@ -45,11 +47,32 @@ rpm:
   # dnf conflict ("file /usr/lib/.build-id/… conflicts with file from package …")
   fpm: ["--rpm-rpmbuild-define", "_build_id_links none"]
 
+win:
+  target: nsis
+  icon: app/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: digest-${version}-setup.exe
+
+mac:
+  target: [dmg, zip] # the zip is what automatic updates download
+  category: public.app-category.news
+  icon: app/icon.png
+  # Not signed with a developer certificate (users open it once with right-click → Open). Ad-hoc signed ("-")
+  # because Apple Silicon refuses to run an app with no signature at all; without the hardened runtime, which
+  # with an ad-hoc signature rejects Electron's own frameworks (electron-builder's docs).
+  identity: "-"
+  hardenedRuntime: false
+dmg:
+  artifactName: digest-${version}-${arch}.dmg
+
 # Where updates come from (shell/electron/updates.ts): the GitHub releases of sigmaSd/digest. The package
-# carries app-update.yml, and each release latest-linux.yml next to the files. The app asks github.com once at
+# carries app-update.yml, and each release latest-linux.yml (latest.yml, latest-mac.yml) next to the files. The app asks github.com once at
 # launch and once a day.
 publish:
   provider: github
   owner: sigmaSd
   repo: digest
-  releaseType: draft # CI publishes it once the packages are in (.github/workflows/release.yml)
+  releaseType: draft # CI publishes it once every system's packages are in (.github/workflows/release.yml)

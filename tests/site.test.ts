@@ -2,6 +2,7 @@
 // page's own posts) and what it serves: the latest day, a day's page, the list of days, the chat's routes.
 // Pages are written to a throwaway folder, never data/.
 
+import { fileURLToPath } from "node:url";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, test } from "vite-plus/test";
@@ -9,7 +10,7 @@ import { daysScript, fullDays, landingPage, listDays, writeDayIndex } from "../s
 import { site } from "../src/site.ts";
 
 const folder = join(
-  new URL("..", import.meta.url).pathname,
+  fileURLToPath(new URL("..", import.meta.url)),
   `node_modules/.cache/digest-tests/site-${process.env.VITEST_POOL_ID ?? "0"}`,
 );
 rmSync(folder, { recursive: true, force: true });

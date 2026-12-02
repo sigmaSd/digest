@@ -14,7 +14,7 @@ export function releaseNotes(markdown: string, ref: string): string {
 
 ---
 
-**Download:** the \`.rpm\` (Fedora), \`.deb\` (Debian, Ubuntu) or \`.AppImage\` (any Linux) below.
+**Download** below: Linux, the \`.rpm\` (Fedora), \`.deb\` (Debian, Ubuntu) or \`.AppImage\` (any Linux); Windows, the \`-setup.exe\`; macOS, the \`.dmg\` (\`arm64\` for Apple Silicon, \`x64\` for Intel).
 `;
 }
 

@@ -2,6 +2,7 @@
 // set, the agent gets no tools, the answer comes back whole, and a wrong model or a refused turn is a clear
 // error.
 
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vite-plus/test";
 import { codex, type AgentSpec } from "@sigmasd/acp-chat";
 import { Stopped, summarise, writer } from "../src/summarise.ts";
@@ -10,10 +11,13 @@ const fake: AgentSpec = {
   id: "fake",
   label: "Fake",
   command: process.execPath,
-  args: [new URL("./_fake-agent.ts", import.meta.url).pathname],
+  args: [fileURLToPath(new URL("./_fake-agent.ts", import.meta.url))],
   prepare: () => ({ instructionsInPrompt: false }),
 };
-const where = { root: new URL("..", import.meta.url).pathname, cwd: new URL(".", import.meta.url).pathname };
+const where = {
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  cwd: fileURLToPath(new URL(".", import.meta.url)),
+};
 
 test("summarise: the model and effort asked for are set, no tools are given, the answer comes whole", async () => {
   const chunks: string[] = [];

@@ -6,6 +6,7 @@
 //              dependency bundled in (the package has no node_modules; Electron is the runtime). Not needed to
 //              run from source: `node app/sync.ts`, `pnpm serve`.
 
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
@@ -19,7 +20,7 @@ export default defineConfig({
   },
   staged: { "*": "vp check --fix" },
   test: {
-    root: new URL(".", import.meta.url).pathname,
+    root: fileURLToPath(new URL(".", import.meta.url)), // not .pathname: "/C:/…" on Windows
     include: ["tests/*.test.ts"],
   },
   pack: {

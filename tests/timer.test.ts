@@ -3,6 +3,7 @@
 // (`systemctl show --timestamp=unix`, the journal's lines); the units go to a throwaway folder, never
 // ~/.config.
 
+import { fileURLToPath } from "node:url";
 import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, test } from "vite-plus/test";
@@ -21,7 +22,7 @@ import {
 } from "../src/timer.ts";
 
 const units = join(
-  new URL("..", import.meta.url).pathname,
+  fileURLToPath(new URL("..", import.meta.url)),
   `node_modules/.cache/digest-tests/timer-${process.env.VITEST_POOL_ID ?? "0"}`,
 );
 rmSync(units, { recursive: true, force: true });
@@ -235,7 +236,12 @@ test("site: /api/timer reads the timer and sets it, only as asked", async () => 
 
 test("timer: the daily command from the checkout is Node on app/daily.ts, on the data folder in use", () => {
   const command = dailyCommand({ PATH: "/usr/bin", DIGEST_DATA: "/somewhere/data" });
-  expect(command.exec.at(-1)).toMatch(/app\/daily\.ts$/);
+  expect(command.exec.at(-1)).toMatch(/app[\\/]daily\.ts$/);
   expect(command.work).toBe("/somewhere/data");
   expect(command.environment).toEqual(["DIGEST_DATA=/somewhere/data"]);
+});
+
+test("timer: not offered where there are no systemd user timers (Windows, macOS)", async () => {
+  const status = await timerStatus({ units, stamps, systemd: fakeSystemd(null), unavailable: true });
+  expect(status).toMatchObject({ available: false, on: false });
 });

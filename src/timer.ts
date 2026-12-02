@@ -26,6 +26,8 @@ export type TimerPlace = {
   /** Where systemd keeps when each persistent timer last ran: ~/.local/share/systemd/timers. */
   stamps: string;
   systemd: Systemd;
+  /** No systemd user timers on this system: Windows and macOS (their own schedulers aren't done yet). */
+  unavailable?: boolean;
 };
 
 export type TimerStatus = {
@@ -66,6 +68,7 @@ export const defaultPlace = (): TimerPlace => ({
   units: join(homedir(), ".config/systemd/user"),
   stamps: join(homedir(), ".local/share/systemd/timers"),
   systemd: realSystemd,
+  unavailable: process.platform !== "linux",
 });
 
 /** A word of a unit file's command line, quoted when it needs to be (systemd's own quoting). */
@@ -196,6 +199,7 @@ export async function timerStatus(place: TimerPlace): Promise<TimerStatus> {
     running: false,
     last: null,
   };
+  if (place.unavailable) return { ...off, available: false };
   let timer: Record<string, string>;
   try {
     timer = properties(

@@ -119,8 +119,10 @@ test("migration: a locallamatop archive becomes r/LocalLLaMA rows without Reddit
     expect(getMeta(db, "posts_through")).toBeNull();
     db.close();
 
-    // Opening it again changes nothing.
-    expect(totals(openDb(file))).toEqual({ posts: 1, comments: 2 });
+    // Opening it again changes nothing. (Closed before the folder goes: Windows can't delete an open file.)
+    const again = openDb(file);
+    expect(totals(again)).toEqual({ posts: 1, comments: 2 });
+    again.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

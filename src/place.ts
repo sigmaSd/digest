@@ -4,7 +4,8 @@
 //
 // - APP_DIR: digest's own files (the prompt, the packed commands): the folder with its package.json.
 // - dataDir(): the archive, the digests, the chats. $DIGEST_DATA if set; else data/ in the checkout, as
-//   always; else, installed, ~/.local/share/digest ($XDG_DATA_HOME).
+//   always; else, installed, ~/.local/share/digest ($XDG_DATA_HOME) on Linux, %LOCALAPPDATA%\digest on
+//   Windows, ~/Library/Application Support/digest on macOS.
 // - command(name): one of digest's commands (sync, daily, chat-tools) as its own process: `node
 //   app/<name>.ts` from the checkout, else Electron's own Node on the packed dist/app/<name>.mjs (an
 //   installed app has no other Node to count on).
@@ -26,12 +27,18 @@ export const APP_DIR = (() => {
 })();
 
 /** Running from an installed package (Electron's app.asar), not the checkout. */
-export const INSTALLED = APP_DIR.endsWith(".asar") || APP_DIR.includes(".asar/");
+export const INSTALLED = /\.asar([\\/]|$)/.test(APP_DIR);
 
-/** Where the data lives (see the top). */
-export function dataDir(env: Record<string, string | undefined> = process.env): string {
+/** Where the data lives (see the top): installed, the system's place for an app's data. */
+export function dataDir(
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+  installed = INSTALLED,
+): string {
   if (env.DIGEST_DATA) return env.DIGEST_DATA;
-  if (!INSTALLED) return join(APP_DIR, "data");
+  if (!installed) return join(APP_DIR, "data");
+  if (platform === "win32") return join(env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "digest");
+  if (platform === "darwin") return join(homedir(), "Library", "Application Support", "digest");
   return join(env.XDG_DATA_HOME || join(homedir(), ".local/share"), "digest");
 }
 

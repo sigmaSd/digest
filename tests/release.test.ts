@@ -18,5 +18,5 @@ test("release notes: images are linked where GitHub's release page can show them
   expect(notes).toContain(
     "](https://raw.githubusercontent.com/sigmaSd/digest/v1.2.3/docs/releases/images/x.webp)",
   );
-  expect(notes).toContain("**Download:**");
+  expect(notes).toContain("**Download** below");
 });

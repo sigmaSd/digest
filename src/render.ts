@@ -554,6 +554,8 @@ html.desktop .bar { -webkit-app-region: drag; user-select: none; min-height: env
 html.desktop .bar :is(a, button, input, nav, .calendar, .daily-pop) { -webkit-app-region: no-drag; }
 html.desktop .bar input { user-select: text; }
 html.desktop .chat-panel { top: env(titlebar-area-height, 0px); }
+html.desktop.mac .top { padding-left: 76px; }
+html.desktop.mac .chat-panel { top: 55px; }
 `;
 
 // The page's script, kept free of template literals (it sits inside one). Without script, both sources show
@@ -566,7 +568,11 @@ html.desktop .chat-panel { top: env(titlebar-area-height, 0px); }
 //   /chat/agents and serves acp-chat's <acp-chat> element. Opened from disk, none of it shows.
 const SCRIPT = `
 // in the desktop app (Electron): the header is the window's title bar (STYLE, html.desktop)
-if (/ Electron\\//.test(navigator.userAgent)) document.documentElement.classList.add("desktop");
+if (/ Electron\\//.test(navigator.userAgent)) {
+  document.documentElement.classList.add("desktop");
+  // macOS keeps its window buttons, on the left of the header
+  if (/Macintosh/.test(navigator.userAgent)) document.documentElement.classList.add("mac");
+}
 // the day shown: its sources and tabs (switching days in place swaps them, see goTo)
 let sources = [...document.querySelectorAll(".source")];
 let tabs = [...document.querySelectorAll(".tab")];
