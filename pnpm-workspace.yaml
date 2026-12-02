@@ -3,9 +3,6 @@
 # - no dependency here runs an install script.
 minimumReleaseAge: 4320
 allowBuilds:
-  # acp-chat's dictation (transcribe-cpp's FFI library): its install script fetches or builds its native part,
-  # which already comes as the prebuilt @koromix/koffi-linux-x64 package (it loads without the script)
-  koffi: false
   electron-winstaller: false # Windows Squirrel installers: not used. Electron fetches its runtime on first use.
 
 # Vite+ bundles Vite and Vitest: packages asking for them get those same copies (vp toolchain lists them)
