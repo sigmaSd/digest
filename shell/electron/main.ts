@@ -54,7 +54,10 @@ function journal() {
   }
 }
 
-/** A new version: installed by itself (AppImage) when digest closes, or for a .rpm/.deb, its download page. */
+/**
+ * A new version: installed by itself (AppImage) when digest closes, or for a .rpm/.deb, its download page.
+ * Said here once, while the window's bar (src/update.ts) keeps offering it.
+ */
 function tell(title: string, body: string, click: () => void) {
   if (!Notification.isSupported()) return;
   const note = new Notification({ title, body, icon: ICON });
@@ -81,7 +84,14 @@ async function main() {
   ses.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
 
   const token = randomBytes(16).toString("hex");
-  const server = await startDigest({ port: 0, token, data: dataDir(), version: app.getVersion() });
+  const server = await startDigest({
+    port: 0,
+    token,
+    data: dataDir(),
+    version: app.getVersion(),
+    // a new version: offered in the window's bar (src/update.ts), and said once by a notification
+    updates: { install: installNow, download: () => void shell.openExternal(DOWNLOADS) },
+  });
   await ses.cookies.set({
     url: server.origin,
     name: "digest-token",
@@ -92,18 +102,22 @@ async function main() {
   console.log(`digest ${app.getVersion()}: data in ${dataDir()}`);
 
   watchUpdates(
-    (version) =>
+    (version) => {
+      server.setUpdate({ version, ready: true });
       tell(
         `digest ${version} is ready`,
         "It's installed when you close digest. Click to restart now.",
         installNow,
-      ),
-    (version) =>
+      );
+    },
+    (version) => {
+      server.setUpdate({ version, ready: false });
       tell(
         `digest ${version} is out`,
         "Click to open its download page.",
         () => void shell.openExternal(DOWNLOADS),
-      ),
+      );
+    },
   );
 
   app.on("before-quit", () => {

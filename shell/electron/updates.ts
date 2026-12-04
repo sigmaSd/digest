@@ -1,8 +1,8 @@
 // Updates (electron-updater), as in tandem's shell/electron/updates.ts: checked at launch and once a day.
 // The AppImage downloads a new version in the background, verifies it (sha512), and installs it when digest is
-// closed; a notification says so, and clicking it restarts into it now (never a restart unasked: a day may be
-// being made). A .rpm or .deb is the package manager's job (installing needs root): a notification only says a
-// new version is out, and clicking it opens its download page.
+// closed; the window says so in a bar under its header (src/update.ts) with "Restart now", and a notification
+// once (never a restart unasked: a day may be being made). A .rpm or .deb is the package manager's job
+// (installing needs root): the bar and the notification only say a new version is out, with its download page.
 //
 // Where updates come from: electron-builder's `publish` (shell/electron/builder.yml: GitHub releases) writes
 // app-update.yml into the package; or DIGEST_UPDATE_URL, a folder on a web server (the "generic" provider),

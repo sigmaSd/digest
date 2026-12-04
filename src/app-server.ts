@@ -18,6 +18,7 @@ import { runSync, type SyncProgress } from "./run-sync.ts";
 import { site, SYNC } from "./site.ts";
 import { writer, type Writer } from "./summarise.ts";
 import { dailyCommand, defaultPlace, installTimer, readUnits, removeTimer, timerStatus } from "./timer.ts";
+import type { Update } from "./update.ts";
 
 export type DigestServerOptions = {
   /** 0: a free one. */
@@ -30,9 +31,22 @@ export type DigestServerOptions = {
   asked?: Partial<Writer>;
   /** The app's version, shown next to its name (the desktop app). */
   version?: string;
+  /** The desktop app's hands for a new version (shell/electron/updates.ts): with them, the pages offer it. */
+  updates?: {
+    /** Restart into the downloaded version. */
+    install: () => void;
+    /** Open the page to download it from (a .rpm or .deb). */
+    download: () => void;
+  };
 };
 
-export type DigestServer = { port: number; origin: string; close: () => void };
+export type DigestServer = {
+  port: number;
+  origin: string;
+  /** A new version found (the pages show it in a bar under their header). */
+  setUpdate: (update: Update) => void;
+  close: () => void;
+};
 
 export async function startDigest(options: DigestServerOptions): Promise<DigestServer> {
   const paths = dataPaths(options.data);
@@ -93,6 +107,8 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
   };
   const by = [AGENTS[agent]!().label, model, effort && `effort ${effort}`].filter(Boolean).join(" · ");
   const timerPlace = defaultPlace();
+  let update: Update | null = null;
+  const updates = options.updates;
 
   let server: Server | null = null;
   const port = () => {
@@ -113,6 +129,14 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
     },
     by,
     ...(options.version ? { version: options.version } : {}),
+    ...(updates
+      ? {
+          update: {
+            current: () => update,
+            take: () => (update?.ready ? updates.install() : updates.download()),
+          },
+        }
+      : {}),
     // the daily timer, set from the page: as `pnpm timer` would (who writes, pinned there before, stays)
     timer: {
       status: () => timerStatus(timerPlace),
@@ -138,6 +162,9 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
   return {
     port: port(),
     origin: `http://127.0.0.1:${port()}`,
+    setUpdate(found) {
+      update = found;
+    },
     close() {
       chat.close();
       server?.close();

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterAll, expect, test } from "vite-plus/test";
 import { daysScript, fullDays, landingPage, listDays, writeDayIndex } from "../src/days.ts";
 import { site } from "../src/site.ts";
+import { withUpdates } from "../src/update.ts";
 
 const folder = join(
   fileURLToPath(new URL("..", import.meta.url)),
@@ -238,4 +239,44 @@ test("site: Sync brings the archive up to date as a job of its own, and can be s
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(jobs.list()[0]!.state).toBe("stopped");
   expect((await call("/api/stop", { date: "sync" })).status).toBe(404);
+});
+
+test("site: the desktop app's new version, offered in a bar on every page it serves", async () => {
+  // a browser tab (`pnpm serve`): no bar, no route
+  expect((await get("/update.js")).status).toBe(404);
+  expect((await get("/api/update")).status).toBe(404);
+
+  let update: { version: string; ready: boolean } | null = null;
+  const taken: string[] = [];
+  const handle = site({
+    folder,
+    token,
+    port: 8730,
+    chat: async () => null,
+    update: { current: () => update, take: () => taken.push(update!.version) },
+  });
+  const call = (path: string, method = "GET") =>
+    handle(
+      new Request(`http://127.0.0.1:8730${path}`, {
+        method,
+        headers: { host: "127.0.0.1:8730", cookie: `digest-token=${token}`, origin: "http://127.0.0.1:8730" },
+      }),
+    );
+  // pages saved before the bar existed get it too
+  expect(await (await call("/2026-11-29/index.html")).text()).toBe(
+    '<p>page 2026-11-29</p><script src="/update.js"></script>',
+  );
+  const script = await call("/update.js");
+  expect(script.headers.get("content-type")).toContain("javascript");
+  expect(await script.text()).toContain("/api/update");
+  expect(withUpdates("<body><p>a day</p></body>\n</html>")).toBe(
+    '<body><p>a day</p><script src="/update.js"></script>\n</body>\n</html>',
+  );
+
+  expect(await (await call("/api/update")).json()).toBeNull();
+  expect((await call("/api/update", "POST")).status).toBe(409);
+  update = { version: "9.9.9", ready: true };
+  expect(await (await call("/api/update")).json()).toEqual({ version: "9.9.9", ready: true });
+  expect((await call("/api/update", "POST")).status).toBe(204);
+  expect(taken).toEqual(["9.9.9"]);
 });

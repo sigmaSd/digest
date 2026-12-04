@@ -10,6 +10,9 @@
 //   GET  /api/events   the jobs, as server-sent events, each time one moves on
 //   GET  /api/timer    the daily timer (src/timer.ts): on or not, when, its last run and the next
 //   POST /api/timer    {on: true, at: "07:00"} turns it on (or moves it), {on: false} off → the timer
+//   GET  /api/update   the desktop app's new version (src/update.ts): {version, ready}, or null
+//   POST /api/update   restart into it (ready), or open its download page
+//   GET  /update.js    the pages' bar for it, added to each page served (the desktop app only)
 //
 // The chat and the jobs drive your own agents on your subscriptions, so only you get in:
 //
@@ -26,6 +29,7 @@ import { daysScript, landingPage, listDays, partialDays } from "./days.ts";
 import type { Jobs } from "./jobs.ts";
 import { renderWelcome } from "./render.ts";
 import { TIME, type TimerStatus } from "./timer.ts";
+import { UPDATE_SCRIPT, type Update, withUpdates } from "./update.ts";
 
 export type SiteOptions = {
   /** data/digests: a folder per day. */
@@ -52,6 +56,13 @@ export type SiteOptions = {
     status: () => Promise<TimerStatus>;
     /** On at `at` (HH:MM), or off. */
     set: (on: boolean, at?: string) => Promise<TimerStatus>;
+  };
+  /** The desktop app's new version (src/update.ts); without it, no /api/update and no bar on the pages. */
+  update?: {
+    /** The newer version found, if any. */
+    current: () => Update | null;
+    /** Restart into it, or open its download page (the user clicked the bar's button). */
+    take: () => void;
   };
 };
 
@@ -106,9 +117,20 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
 
     const days = listDays(options.folder);
     const path = url.pathname;
+    if (path === "/update.js" && options.update) {
+      return new Response(UPDATE_SCRIPT, {
+        headers: {
+          ...HEADERS,
+          "content-type": "text/javascript; charset=utf-8",
+          "cache-control": "no-cache",
+        },
+      });
+    }
+    // a day's page as saved, with the update bar when the desktop app has one to show
+    const shown = (html: string) => page(options.update ? withUpdates(html) : html);
     // before any digest: where to start (making days here), or how (without)
     const first = () =>
-      page(options.jobs ? renderWelcome((options.today ?? localToday)()) : landingPage(days));
+      options.jobs ? shown(renderWelcome((options.today ?? localToday)())) : page(landingPage(days));
     if (path === "/") {
       const latest = days.at(-1);
       return latest ? redirect(`/${latest}/index.html`) : first();
@@ -127,7 +149,7 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
     if (day) {
       if (!day[2]) return redirect(`/${day[1]}/index.html`);
       const file = join(options.folder, day[1]!, "index.html");
-      if (existsSync(file)) return page(readFileSync(file, "utf8"));
+      if (existsSync(file)) return shown(readFileSync(file, "utf8"));
       return text(404, `No digest for ${day[1]}: make it with \`pnpm digest -- --date ${day[1]}\`.`);
     }
     return text(404, "Nothing here.");
@@ -215,6 +237,16 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
       } catch (error) {
         return text(500, `systemd said: ${(error as Error).message}`);
       }
+    }
+    if (path === "/api/update") {
+      const update = options.update;
+      if (!update) return text(404, "Updates are the desktop app's.");
+      if (request.method === "GET")
+        return Response.json(update.current(), { headers: { "cache-control": "no-store" } });
+      if (request.method !== "POST") return text(405, "GET or POST.");
+      if (!update.current()) return text(409, "No new version to take.");
+      update.take();
+      return new Response(null, { status: 204 });
     }
     if (path === "/api/events" && request.method === "GET") {
       const jobs = options.jobs;
