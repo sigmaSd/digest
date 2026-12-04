@@ -25,21 +25,23 @@ type Shot = {
   before?: string;
 };
 
-const DAY = "2026-12-01";
+const DAY = "2026-12-03";
 const SHOTS: Shot[] = [
-  { name: "0.1.0-day", path: `/${DAY}/index.html#hn`, theme: "light" },
-  { name: "0.1.0-day-dark", path: `/${DAY}/index.html#localllama`, theme: "dark" },
+  // the morning run under way: the sample data's daily-run.json, written just before (src/daily-run.ts)
+  { name: "0.1.3-daily-run", path: `/${DAY}/index.html#hn`, theme: "light" },
   {
-    name: "0.1.0-calendar",
+    // a newer version found: the bar as the pages draw it, with /api/update answering one (src/update.ts)
+    name: "0.1.3-update",
     path: `/${DAY}/index.html#hn`,
-    theme: "light",
-    before: `document.querySelector(".pick").click()`,
-  },
-  {
-    name: "0.1.0-daily",
-    path: `/${DAY}/index.html#hn`,
-    theme: "light",
-    before: `document.querySelector(".daily").click()`,
+    theme: "dark",
+    before: `{
+      const real = window.fetch;
+      window.fetch = (url, init) =>
+        String(url).includes("/api/update")
+          ? Promise.resolve(new Response(JSON.stringify({ version: "0.1.4", ready: true })))
+          : real(url, init);
+      dispatchEvent(new Event("focus"));
+    }`,
   },
 ];
 const WIDTH = 1280;
