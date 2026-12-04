@@ -98,3 +98,51 @@ test("jobs: a day waiting or under way can be stopped; it ends as stopped, and t
   expect(jobs.stop("2026-11-24")).toBe(false);
   expect(jobs.list().find((job) => job.date === "2026-11-25")!.error).toBeUndefined();
 });
+
+test("jobs: the daily run's shown among them, not asked for twice, not stopped, and not over a newer one", async () => {
+  const { make, pending, started } = controlled();
+  const jobs = new Jobs(make, 1);
+  const changes: Job[][] = [];
+  jobs.watch((list) => changes.push(list));
+  const daily = (date: string, state: Job["state"], asked: number): Job => ({
+    date,
+    state,
+    sources: {},
+    asked,
+    daily: true,
+  });
+
+  jobs.mirror([daily("sync", "running", 1), daily("2026-11-25", "queued", 2)]);
+  expect(jobs.list().map((job) => `${job.date}:${job.state}`)).toEqual(["2026-11-25:queued", "sync:running"]);
+  // the same again: nothing new to tell
+  jobs.mirror([daily("sync", "running", 1), daily("2026-11-25", "queued", 2)]);
+  expect(changes).toHaveLength(1);
+  // asked for here meanwhile: the daily run's job, not a second sync; and the run's day isn't this server's to make
+  expect(jobs.make("sync").daily).toBe(true);
+  expect(jobs.stop("sync")).toBe(false);
+  await tick();
+  expect(started).toEqual([]);
+  // this server's own work goes on beside it
+  jobs.make("2026-11-26");
+  await tick();
+  expect(started).toEqual(["2026-11-26"]);
+
+  // the run moves on: its jobs change in place
+  jobs.mirror([daily("sync", "done", 1), daily("2026-11-25", "running", 2)]);
+  expect(jobs.list().map((job) => `${job.date}:${job.state}`)).toEqual([
+    "2026-11-26:running",
+    "2026-11-25:running",
+    "sync:done",
+  ]);
+  // a sync asked for here after the run's: the run's older one doesn't take its place again
+  pending.get("2026-11-26")!.finish();
+  jobs.make("sync");
+  await tick();
+  expect(started).toEqual(["2026-11-26", "sync"]);
+  pending.get("sync")!.finish();
+  await tick();
+  jobs.mirror([daily("sync", "done", 1), daily("2026-11-25", "done", 2)]);
+  const sync = jobs.list().find((job) => job.date === "sync")!;
+  expect(sync.daily).toBeUndefined();
+  expect(jobs.list().find((job) => job.date === "2026-11-25")!.state).toBe("done");
+});

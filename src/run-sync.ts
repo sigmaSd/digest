@@ -53,3 +53,22 @@ export function runSync(
     });
   });
 }
+
+/** A sync step for the page: "Hacker News comments, up to 18:40 · 1,234 new", and how far overall. */
+export function syncDetail(step: SyncProgress): { detail: string; share: number } {
+  const clock = new Date(step.through * 1000).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const when = new Date(step.through * 1000);
+  const day =
+    when.toDateString() === new Date().toDateString()
+      ? ""
+      : ` ${when.toLocaleDateString("en-GB", { weekday: "short" })}`;
+  const span = Math.max(1, step.until - step.since);
+  const within = Math.min(1, Math.max(0, (step.through - step.since) / span));
+  return {
+    detail: `${step.source} ${step.kind}, up to${day} ${clock} · ${step.fresh.toLocaleString("en")} new`,
+    share: (step.phase + within) / step.phases,
+  };
+}

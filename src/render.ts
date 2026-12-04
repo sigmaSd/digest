@@ -798,7 +798,8 @@ document.addEventListener("click", (event) => {
 });
 
 // Making days: the jobs bar under the header, fed by the server's events; a day made joins the arrows and
-// the calendar. Finished jobs show until dismissed, for ten minutes at most.
+// the calendar. Finished jobs show until dismissed, for ten minutes at most. The daily timer's run shows there
+// too, said to be its, with no stop button: it's the timer's to stop.
 const jobsBar = document.querySelector(".jobs");
 const dismissed = new Set();
 try { for (const d of JSON.parse(sessionStorage.getItem("digest-dismissed") || "[]")) dismissed.add(d); } catch {}
@@ -824,7 +825,7 @@ function drawJobs() {
     if (j.state === "failed") return '<div class="job failed">' + label + (j.date === "sync" ? " couldn't be synced " : " couldn't be made ") +
       '<button type="button" data-retry="' + j.date + '">Try again</button>' + close +
       '<span class="why"></span></div>';
-    const stop = '<button type="button" class="stop-job" data-stop="' + j.date + '" title="Stop making it" aria-label="Stop making it">' +
+    const stop = j.daily ? "" : '<button type="button" class="stop-job" data-stop="' + j.date + '" title="Stop making it" aria-label="Stop making it">' +
       '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>';
     if (j.state === "stopped" && j.date === "sync") return '<div class="job">' + "The sync stopped (what it fetched is kept)" + close + "</div>";
     if (j.state === "stopped") return '<div class="job">' + label + ": stopped, nothing changed" + close + "</div>";
@@ -833,9 +834,9 @@ function drawJobs() {
       const meter = typeof p.share === "number"
         ? '<span class="meter"><i style="width:' + Math.round(p.share * 100) + '%"></i></span>'
         : '<span class="meter moving"><i></i></span>';
-      return '<div class="job">Syncing <strong>the archive</strong>' + meter + '<span class="parts"></span>' + stop + "</div>";
+      return '<div class="job">' + (j.daily ? "The daily run is syncing" : "Syncing") + ' <strong>the archive</strong>' + meter + '<span class="parts"></span>' + stop + "</div>";
     }
-    if (j.state === "queued") return '<div class="job">' + label + ": waiting for the one before" + stop + "</div>";
+    if (j.state === "queued") return '<div class="job">' + label + ": waiting for the one before" + (j.daily ? " (daily run)" : "") + stop + "</div>";
     // the meter: the sync first if there's one (a third of the way), then the sources
     const sync = j.sources.sync;
     const sources = Object.entries(j.sources).filter(([key]) => key !== "sync").map(([, p]) => p);
@@ -843,7 +844,7 @@ function drawJobs() {
     const share = sync && sync.state !== "done" ? 0.33 * (sync.share || 0.03) : sync ? 0.33 + 0.67 * written : written || 0.03;
     const seconds = Math.round((now - j.started) / 1000);
     const says = parts.map(partSays).join(" · ");
-    return '<div class="job">Making ' + label + '<span class="meter"><i style="width:' + Math.round(share * 100) + '%"></i></span>' +
+    return '<div class="job">' + (j.daily ? "The daily run is making " : "Making ") + label + '<span class="meter"><i style="width:' + Math.round(share * 100) + '%"></i></span>' +
       '<span class="parts">' + (says || "starting") + " · " + seconds + "s</span>" + stop + "</div>";
   }).join("");
   // the sync's words, as text: what it's reading and how far it has got, so it can't look stuck

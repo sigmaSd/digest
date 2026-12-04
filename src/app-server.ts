@@ -1,12 +1,14 @@
 // digest's local server, as `pnpm serve` (app/serve.ts) and the desktop app (shell/electron/main.ts) start
 // it: the day pages, the chat (acp-chat, the archive's three read-only tools, saved as it goes), making
-// missing days and syncing (src/jobs.ts), the daily timer (src/timer.ts). Who may use it: src/site.ts.
+// missing days and syncing (src/jobs.ts), the daily timer (src/timer.ts) and its runs (src/daily-run.ts). Who
+// may use it: src/site.ts.
 
 import { chatServer, AGENTS } from "@sigmasd/acp-chat";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import type { Server } from "node:http";
 import { agentSpecs } from "./agents.ts";
 import { chatSetup } from "./chat-setup.ts";
+import { readRun, runFile, runJobs } from "./daily-run.ts";
 import { fullDays } from "./days.ts";
 import { getMeta, openDb } from "./db.ts";
 import { Jobs } from "./jobs.ts";
@@ -14,7 +16,7 @@ import { makeDay } from "./make-day.ts";
 import { serve } from "./node-http.ts";
 import { dayOf } from "./pack.ts";
 import { APP_DIR, dataPaths } from "./place.ts";
-import { runSync, type SyncProgress } from "./run-sync.ts";
+import { runSync, syncDetail, type SyncProgress } from "./run-sync.ts";
 import { site, SYNC } from "./site.ts";
 import { writer, type Writer } from "./summarise.ts";
 import { dailyCommand, defaultPlace, installTimer, readUnits, removeTimer, timerStatus } from "./timer.ts";
@@ -105,6 +107,23 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
     }
     return archived.days;
   };
+  // The daily run's jobs among these (src/daily-run.ts): its file read when it changed, and while a run is
+  // under way (to see it stopped), every two seconds.
+  const dailyFile = runFile(paths.db);
+  let dailySeen = { changed: 0, ended: true };
+  const readDaily = () => {
+    const changed = statSync(dailyFile, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    if (changed === dailySeen.changed && dailySeen.ended) return;
+    if (changed !== dailySeen.changed) archived.at = 0; // its sync may have finished a day
+    const run = readRun(dailyFile);
+    const shown = run ? runJobs(run) : [];
+    const going = shown.some((job) => job.state === "queued" || job.state === "running");
+    dailySeen = { changed, ended: !run || Boolean(run.ended) || !going };
+    jobs.mirror(shown);
+  };
+  readDaily();
+  const watching = setInterval(readDaily, 2000);
+  watching.unref();
   const by = [AGENTS[agent]!().label, model, effort && `effort ${effort}`].filter(Boolean).join(" · ");
   const timerPlace = defaultPlace();
   let update: Update | null = null;
@@ -155,6 +174,7 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
   try {
     server = await serve(handler, "127.0.0.1", options.port);
   } catch (error) {
+    clearInterval(watching);
     chat.close();
     db.close();
     throw error;
@@ -166,29 +186,11 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
       update = found;
     },
     close() {
+      clearInterval(watching);
       chat.close();
       server?.close();
       server?.closeAllConnections();
       db.close();
     },
-  };
-}
-
-/** A sync step for the page: "Hacker News comments, up to 18:40 · 1,234 new", and how far overall. */
-function syncDetail(step: SyncProgress): { detail: string; share: number } {
-  const clock = new Date(step.through * 1000).toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const when = new Date(step.through * 1000);
-  const day =
-    when.toDateString() === new Date().toDateString()
-      ? ""
-      : ` ${when.toLocaleDateString("en-GB", { weekday: "short" })}`;
-  const span = Math.max(1, step.until - step.since);
-  const within = Math.min(1, Math.max(0, (step.through - step.since) / span));
-  return {
-    detail: `${step.source} ${step.kind}, up to${day} ${clock} · ${step.fresh.toLocaleString("en")} new`,
-    share: (step.phase + within) / step.phases,
   };
 }

@@ -1,7 +1,8 @@
 // The local server's digest jobs: days to make (src/make-day.ts), a few at a time, each with how its sources
 // are going, for the page's progress bar. A day already queued or being made isn't queued twice; a day
 // made or failed can be asked for again. A job waiting or under way can be stopped: the day stays as it
-// was.
+// was. The daily run's jobs (src/daily-run.ts) show among them: a day it has waiting or under way isn't
+// asked for again, and it isn't stopped from here.
 
 import type { SourceProgress } from "./make-day.ts";
 
@@ -14,6 +15,8 @@ export type Job = {
   asked: number;
   started?: number;
   finished?: number;
+  /** The daily run's (the timer's), not this server's. */
+  daily?: true;
 };
 
 /** Makes one day, telling how each source is going; `signal` stops it. */
@@ -53,9 +56,30 @@ export class Jobs {
     return job;
   }
 
-  /** Stops a day waiting or being made; false when there's none. */
+  /**
+   * The daily run's jobs as they stand (src/daily-run.ts), each in the place of this server's job for its day
+   * unless that one is waiting, under way or asked for after it.
+   */
+  mirror(outside: Job[]): void {
+    let changed = false;
+    for (const job of outside) {
+      const known = this.#jobs.get(job.date);
+      const ours = known && !known.daily;
+      if (ours && (known.state === "queued" || known.state === "running" || known.asked > job.asked))
+        continue;
+      if (known && JSON.stringify(known) === JSON.stringify(job)) continue;
+      // a job new here goes last, as just asked for; one known keeps its place
+      if (ours) this.#jobs.delete(job.date);
+      this.#jobs.set(job.date, job);
+      changed = true;
+    }
+    if (changed) this.#changed();
+  }
+
+  /** Stops a day waiting or being made; false when there's none (or it's the daily run's). */
   stop(date: string): boolean {
     const job = this.#jobs.get(date);
+    if (job?.daily) return false;
     if (job?.state === "queued") {
       job.state = "stopped";
       job.finished = Date.now();
@@ -75,12 +99,12 @@ export class Jobs {
   }
 
   #next(): void {
-    const running = this.list().filter((job) => job.state === "running").length;
+    const running = this.list().filter((job) => job.state === "running" && !job.daily).length;
     if (running >= this.#parallel) return;
     // oldest asked first
     const job = this.list()
       .reverse()
-      .find((candidate) => candidate.state === "queued");
+      .find((candidate) => candidate.state === "queued" && !candidate.daily);
     if (!job) return;
     job.state = "running";
     job.started = Date.now();
