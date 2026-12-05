@@ -6,7 +6,9 @@
 // - With Electron (the desktop app, and the commands it runs with Electron's Node: the morning run, the
 //   sync): the ACP adapters bundled with digest (dist/app/claude-agent-acp.mjs, codex-acp.mjs: a few MB) run
 //   on Electron's own Node, over the user's own Claude Code and Codex (not shipped: some 800 MB, signed in to
-//   their subscription), which acp-chat finds where they were installed. opencode speaks ACP itself.
+//   their subscription), which acp-chat finds where they were installed. opencode speaks ACP itself. acp-chat's
+//   local agent (dist/app/local-agent.mjs) runs there too, over a model served on this computer (llamatop,
+//   llama-server, Ollama, LM Studio).
 //
 // A program not found: acp-chat offers its agent as not installed, and says where to get it.
 
@@ -15,9 +17,13 @@ import { join } from "node:path";
 import { APP_DIR } from "./place.ts";
 
 /** The adapters packed into dist/app/ (vite.config.ts), by agent. */
-const ADAPTERS: Record<string, string> = { claude: "claude-agent-acp.mjs", codex: "codex-acp.mjs" };
+const ADAPTERS: Record<string, string> = {
+  claude: "claude-agent-acp.mjs",
+  codex: "codex-acp.mjs",
+  local: "local-agent.mjs",
+};
 
-/** One agent by its id (claude, codex, opencode). */
+/** One agent by its id (claude, codex, opencode, local). */
 export function agentSpec(id: string): AgentSpec {
   const make = AGENTS[id];
   if (!make) throw new Error(`no agent "${id}" (${Object.keys(AGENTS).join(", ")})`);
@@ -28,7 +34,7 @@ export function agentSpec(id: string): AgentSpec {
   return make({ root: APP_DIR });
 }
 
-/** The three, for the chat. */
+/** The four, for the chat. */
 export function agentSpecs(): AgentSpec[] {
-  return ["claude", "codex", "opencode"].map(agentSpec);
+  return ["claude", "codex", "opencode", "local"].map(agentSpec);
 }

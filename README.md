@@ -29,6 +29,8 @@ small adapters that let it talk to them, and runs your own program, found where 
 - **[Codex](https://github.com/openai/codex)**, the default writer (gpt-6.2-sol, effort high)
 - **[Claude Code](https://github.com/anthropics/claude-code)**
 - **[opencode](https://opencode.ai)** (free models included)
+- **a model on your computer** (llamatop, llama-server, Ollama or LM Studio), found by itself: acp-chat's
+  local agent (`--agent local`)
 
 ## Using it
 
@@ -129,7 +131,7 @@ The prompt is [prompts/digest.md](prompts/digest.md).
 |---|---|---|
 | `--date YYYY-MM-DD` | yesterday | which local day |
 | `--source NAME` | all | only this source (repeatable) |
-| `--agent NAME` | `$DIGEST_AGENT`, else `codex` | who writes the summary: claude, codex, opencode |
+| `--agent NAME` | `$DIGEST_AGENT`, else `codex` | who writes the summary: claude, codex, opencode, local |
 | `--model NAME`, `--effort LEVEL` | `$DIGEST_MODEL`, `$DIGEST_EFFORT`, else `gpt-6.2-sol`, `high` (another agent: its own) | in the agent's own naming |
 | `--prepare-only` / `--render-only` | | see above |
 | `--db PATH`, `--out DIR` | `data/digest.db`, `data/digests` | |
@@ -137,7 +139,7 @@ The prompt is [prompts/digest.md](prompts/digest.md).
 ## Chat
 
 Ask about a day, or about one card, and get answers that cite the threads and comments they come from.
-Claude, Codex or opencode answers, on your own subscription, through
+Claude, Codex or opencode answers, on your own subscription (or a model on your computer), through
 [acp-chat](https://github.com/sigmaSd/acp-chat) (the Agent Client Protocol). Each agent is locked down to three read-only
 tools on the archive ([app/chat-tools.ts](app/chat-tools.ts): one thread with its best comments, a
 day's threads, a SELECT query). It gets no files, no shell, no web, and none of your connectors.
@@ -160,7 +162,7 @@ checked); if the agent can't, a new one gets the chat so far as text.
 about one thread; "copy ref" next to each thread on the page).
 
 Agents: the Claude and Codex adapters are dependencies here; opencode needs `opencode` on your PATH, and
-a model it can use.
+a model it can use; local, a model server running (llamatop, llama-server, Ollama or LM Studio).
 
 ## The archive
 

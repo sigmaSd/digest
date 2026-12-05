@@ -16,6 +16,7 @@ catalog:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
   vite-plus: 1.8.0
 minimumReleaseAgeExclude:
+  - "@sigmasd/acp-chat" # our own, released with digest in mind
   - vite-plus
   - "@voidzero-dev/*"
   - oxlint
