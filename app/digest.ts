@@ -2,7 +2,7 @@
 //
 //   --date 2026-11-30      which local day (default: yesterday)
 //   --source hn            only this source (repeatable): localllama, hn
-//   --agent codex          who writes the summary: claude, codex or opencode, through ACP (also $DIGEST_AGENT)
+//   --agent codex          who writes the summary: claude, codex, opencode or local, through ACP (also $DIGEST_AGENT)
 //   --model gpt-6.2-sol    its model, in its own naming (also $DIGEST_MODEL)
 //   --effort high          its effort (also $DIGEST_EFFORT); a wrong one lists the others
 //                          Default: Codex, gpt-6.2-sol, high (src/summarise.ts); another agent: its own.
@@ -66,7 +66,7 @@ function parseArgs(argv: string[]) {
     const arg = argv[index]!;
     if (arg === "--help" || arg === "-h") {
       console.log(
-        `usage: node app/digest.ts [--date YYYY-MM-DD] [--source ${Object.keys(SOURCES).join("|")}]… [--agent claude|codex|opencode]\n` +
+        `usage: node app/digest.ts [--date YYYY-MM-DD] [--source ${Object.keys(SOURCES).join("|")}]… [--agent claude|codex|opencode|local]\n` +
           `                          [--model NAME] [--effort LEVEL]\n` +
           `                          [--prepare-only | --render-only] [--db data/digest.db] [--out data/digests]`,
       );

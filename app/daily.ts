@@ -46,7 +46,7 @@ for (let index = 0; index < argv.length; index++) {
   else if (flag === "--out" && value) options.out = value;
   else {
     console.error(
-      "usage: node app/daily.ts [--agent claude|codex|opencode] [--model NAME] [--effort LEVEL] [--days 7] [--no-sync]\n" +
+      "usage: node app/daily.ts [--agent claude|codex|opencode|local] [--model NAME] [--effort LEVEL] [--days 7] [--no-sync]\n" +
         "                         [--db data/digest.db] [--out data/digests]",
     );
     process.exit(1);

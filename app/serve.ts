@@ -37,7 +37,7 @@ for (let index = 0; index < argv.length; index++) {
   else if (flag === "--data" && value) options.data = value;
   else {
     console.error(
-      "usage: node app/serve.ts [--port 8730] [--agent claude|codex|opencode] [--model NAME] [--effort LEVEL]\n" +
+      "usage: node app/serve.ts [--port 8730] [--agent claude|codex|opencode|local] [--model NAME] [--effort LEVEL]\n" +
         "                         [--data PATH]",
     );
     process.exit(1);
