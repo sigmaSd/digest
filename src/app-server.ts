@@ -81,10 +81,11 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
           ...(step ? syncDetail(step) : {}),
         });
       report("syncing");
-      // a step every page, a few a second: passed on at most twice a second
+      // a step every page, a few a second: passed on at most twice a second (a retry always: it is
+      // what the bar shows while the sync waits)
       let said = 0;
       await runSync(paths.db, signal, (step) => {
-        if (Date.now() - said < 500) return;
+        if (!step.retry && Date.now() - said < 500) return;
         said = Date.now();
         report("syncing", step);
       });

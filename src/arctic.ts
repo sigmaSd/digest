@@ -3,8 +3,9 @@
 // serves the same records, a minute or two behind. It archives a post or comment at score 1 and fills in
 // the real score over ~36 h, which is what the sync's refresh window is for.
 //
-// Requests are sequential and paced: the API is free, answers "Timeout. Maybe slow down a bit" when
-// pushed, and a week-long backfill is a few hundred pages.
+// Requests are sequential and paced: the API is free and answers "Timeout. Maybe slow down a bit" when
+// pushed (or just busy). Pages are `limit=auto`: 100 to 1,000 items, as many as the server has room for,
+// so a quiet archive takes a week-long backfill in a few dozen pages and a busy one in a few hundred.
 
 import { getJson, PacedRequests, type ClientOptions, type JsonRequest } from "./http.ts";
 import type { Comment, Post, Range, Source } from "./source.ts";
@@ -102,13 +103,15 @@ export class ArcticClient implements Source {
         after,
         before: range.before,
         sort: "asc",
-        limit: 100,
+        // 100 to 1,000 items, by the server's capacity: never fewer than a fixed 100, so fewer requests
+        // to be turned away
+        limit: "auto",
       });
       if (page.length === 0) return;
       yield page;
       const newest = page[page.length - 1]!.created_utc;
       // `after` is exclusive in practice; an inclusive server would replay the boundary second forever,
-      // so step over it. A page holds 100 items, so only a pathological burst loses anything there.
+      // so step over it. A page holds at least 100 items, so only a pathological burst loses anything there.
       after = newest > after ? newest : after + 1;
     }
   }

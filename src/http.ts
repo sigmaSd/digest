@@ -7,6 +7,9 @@ export type Answer = { data: unknown; error?: string; retryAfterMs?: number };
 
 export type JsonRequest = (url: URL) => Promise<Answer>;
 
+/** A request turned away and about to be tried again: try `attempt` of `tries` failed, the next in `seconds`. */
+export type Retry = { attempt: number; tries: number; seconds: number; reason: string };
+
 export type ClientOptions = {
   /** Minimum gap between requests, ms. */
   gapMs?: number;
@@ -16,6 +19,8 @@ export type ClientOptions = {
   request?: JsonRequest;
   /** Progress lines (retries), for the CLI. */
   log?: (line: string) => void;
+  /** Each retry, for a progress bar: a busy server otherwise looks like a stalled sync. */
+  retrying?: (retry: Retry) => void;
 };
 
 const TRIES = 6;
@@ -26,6 +31,7 @@ export class PacedRequests {
   #retryMs: number;
   #request: JsonRequest;
   #log: (line: string) => void;
+  #retrying: (retry: Retry) => void;
   #lastRequest = 0;
 
   constructor(options: ClientOptions, defaults: { gapMs: number; request: JsonRequest }) {
@@ -33,6 +39,7 @@ export class PacedRequests {
     this.#retryMs = options.retryMs ?? 2000;
     this.#request = options.request ?? defaults.request;
     this.#log = options.log ?? (() => {});
+    this.#retrying = options.retrying ?? (() => {});
   }
 
   async get<T>(url: URL): Promise<T> {
@@ -43,7 +50,9 @@ export class PacedRequests {
       if (result.data !== null && result.data !== undefined) return result.data as T;
       reason = result.error ?? "empty response";
       const wait = result.retryAfterMs ?? this.#retryMs * 2 ** attempt;
-      this.#log(`retry ${attempt + 1}/${TRIES} in ${Math.round(wait / 1000)}s: ${reason}`);
+      const seconds = Math.round(wait / 1000);
+      this.#log(`retry ${attempt + 1}/${TRIES} in ${seconds}s: ${reason}`);
+      this.#retrying({ attempt: attempt + 1, tries: TRIES, seconds, reason });
       await sleep(wait);
     }
     throw new Error(`${url.host}${url.pathname}: ${reason} (gave up after ${TRIES} tries)`);

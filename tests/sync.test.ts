@@ -1,10 +1,11 @@
-// The sync's two promises: the first run reaches back `days`, and a later run starts from the
-// watermark or the score-refresh window, whichever is older.
+// The sync's promises: the first run reaches back `days`, and a later run starts from the watermark or
+// the score-refresh window, whichever is older, the window only when its last whole read is 6 h old.
 
 import { expect, test } from "vite-plus/test";
 import type { Comment, Post, Range, Source } from "../src/source.ts";
 import { getMeta, openDb, totals } from "../src/db.ts";
-import { sync } from "../src/sync.ts";
+import { sync, type SyncStep } from "../src/sync.ts";
+import { syncDetail } from "../src/run-sync.ts";
 
 function post(id: string, created: number): Post {
   return {
@@ -75,9 +76,27 @@ test("later run: starts at the refresh window when the watermark is recent", asy
   await sync({ db, source, now, days: 7 });
 
   source.ranges.length = 0;
+  const later = now + 7 * 3600;
+  await sync({ db, source, now: later, days: 7 });
+
+  expect(source.ranges[0]!.after).toBe(later - 36 * 3600);
+  expect(source.ranges[1]!.after).toBe(later - 36 * 3600);
+  expect(getMeta(db, "fake:refreshed_at")).toBe(String(later));
+});
+
+test("later run: within 6 h of the last refresh, starts at the watermarks", async () => {
+  const now = 1_000_000_000;
+  const source = new FakeSource([[post("p1", now - 1000)]], [[comment("c1", "p1", now - 900)]]);
+  const db = openDb(":memory:");
+  await sync({ db, source, now, days: 7 });
+
+  source.ranges.length = 0;
   await sync({ db, source, now: now + 3600, days: 7 });
 
-  expect(source.ranges[0]!.after).toBe(now + 3600 - 36 * 3600);
+  expect(source.ranges[0]!.after).toBe(now - 1000 - 3600);
+  expect(source.ranges[1]!.after).toBe(now - 900 - 3600);
+  // not a whole refresh: the next one is still due 6 h after the first run
+  expect(getMeta(db, "fake:refreshed_at")).toBe(String(now));
 });
 
 test("later run: starts at the watermark when the last run is older than the refresh window", async () => {
@@ -124,4 +143,37 @@ test("a post that never turns up stops being asked for once its comments are beh
   await sync({ db, source, now: later + 3 * 86_400, days: 7 });
 
   expect(asked.map((ids) => ids.includes("dead"))).toEqual([true, true, false]);
+});
+
+test("progress: a step at the start of posts and of comments, then one a page", async () => {
+  const now = 1_000_000_000;
+  const source = new FakeSource([[post("p1", now - 1000)]], [[comment("c1", "p1", now - 900)]]);
+  const steps: SyncStep[] = [];
+
+  await sync({ db: openDb(":memory:"), source, now, days: 7, progress: (step) => steps.push(step) });
+
+  expect(steps.map(({ kind, through, read }) => ({ kind, through, read }))).toEqual([
+    { kind: "posts", through: now - 7 * 86_400, read: 0 },
+    { kind: "posts", through: now - 1000, read: 1 },
+    { kind: "comments", through: now - 7 * 86_400, read: 0 },
+    { kind: "comments", through: now - 900, read: 1 },
+  ]);
+});
+
+test("progress: a retry reads as the server being busy, at the same place in the bar", () => {
+  const step = {
+    source: "r/LocalLLaMA",
+    kind: "comments" as const,
+    since: 0,
+    until: 100,
+    through: 50,
+    read: 300,
+    fresh: 12,
+    phase: 1,
+    phases: 4,
+  };
+  const waiting = syncDetail({ ...step, retry: { attempt: 2, tries: 6, seconds: 4, reason: "Timeout" } });
+
+  expect(waiting.detail).toMatch(/^r\/LocalLLaMA comments, up to .* · server busy, retry 2\/6 in 4s$/);
+  expect(waiting.share).toBe(syncDetail(step).share);
 });

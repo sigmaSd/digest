@@ -3,7 +3,7 @@
 
 import { expect, test } from "vite-plus/test";
 import { ArcticClient } from "../src/arctic.ts";
-import type { JsonRequest } from "../src/http.ts";
+import type { JsonRequest, Retry } from "../src/http.ts";
 
 function fake(pages: Record<string, unknown[]>, calls: URL[]): JsonRequest {
   return (url) => {
@@ -35,7 +35,7 @@ test("posts: pages walk forward and stop at the first empty answer", async () =>
 
   expect(ids).toEqual(["a", "b", "c"]);
   expect(calls.map((url) => url.searchParams.get("after"))).toEqual(["100", "120", "130"]);
-  expect(calls[0]!.searchParams.get("limit")).toBe("100");
+  expect(calls[0]!.searchParams.get("limit")).toBe("auto");
   expect(calls[0]!.searchParams.get("sort")).toBe("asc");
 });
 
@@ -54,12 +54,14 @@ test("posts: a page ending on the cursor moves past it instead of replaying it",
   expect(calls.map((url) => url.searchParams.get("after"))).toEqual(["100", "101"]);
 });
 
-test("requests: an empty answer with an error is retried", async () => {
+test("requests: an empty answer with an error is retried, and the retry heard of", async () => {
   const calls: URL[] = [];
+  const retries: Retry[] = [];
   let attempt = 0;
   const client = new ArcticClient({
     gapMs: 0,
     retryMs: 0,
+    retrying: (retry) => retries.push(retry),
     request: (url) => {
       calls.push(url);
       attempt += 1;
@@ -74,6 +76,7 @@ test("requests: an empty answer with an error is retried", async () => {
 
   expect(pages).toHaveLength(1);
   expect(calls).toHaveLength(3);
+  expect(retries).toEqual([{ attempt: 1, tries: 6, seconds: 0, reason: "Timeout. Maybe slow down a bit" }]);
 });
 
 test("comments: Reddit's t3_/t1_ prefixes become plain ids, and a top-level comment has no parent", async () => {

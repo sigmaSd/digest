@@ -54,7 +54,10 @@ export function runSync(
   });
 }
 
-/** A sync step for the page: "Hacker News comments, up to 18:40 · 1,234 new", and how far overall. */
+/**
+ * A sync step for the page: "Hacker News comments, up to 18:40 · 1,234 new", or while a busy server is
+ * waited on "… · server busy, retry 2/6 in 4s", and how far overall.
+ */
 export function syncDetail(step: SyncProgress): { detail: string; share: number } {
   const clock = new Date(step.through * 1000).toLocaleTimeString("en-GB", {
     hour: "2-digit",
@@ -67,8 +70,11 @@ export function syncDetail(step: SyncProgress): { detail: string; share: number 
       : ` ${when.toLocaleDateString("en-GB", { weekday: "short" })}`;
   const span = Math.max(1, step.until - step.since);
   const within = Math.min(1, Math.max(0, (step.through - step.since) / span));
+  const status = step.retry
+    ? `server busy, retry ${step.retry.attempt}/${step.retry.tries} in ${step.retry.seconds}s`
+    : `${step.fresh.toLocaleString("en")} new`;
   return {
-    detail: `${step.source} ${step.kind}, up to${day} ${clock} · ${step.fresh.toLocaleString("en")} new`,
+    detail: `${step.source} ${step.kind}, up to${day} ${clock} · ${status}`,
     share: (step.phase + within) / step.phases,
   };
 }

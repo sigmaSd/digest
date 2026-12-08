@@ -6,7 +6,8 @@
 //   --refresh-hours 36   every run: re-read recent history so scores settle (0 disables)
 //   --db PATH            where the archive lives (default: digest.db in the data folder, src/place.ts)
 //   --quiet              only the final report
-//   --progress           also each page read, as a line "progress {json}" on stdout (`pnpm serve` shows it)
+//   --progress           also each page read, and each retry of a busy server, as a line "progress {json}" on
+//                        stdout (`pnpm serve` shows it)
 //   --help
 //
 // A first week takes a few minutes per source (r/LocalLLaMA ~650 posts and ~18k comments; Hacker News
@@ -18,12 +19,13 @@ import { ArcticClient } from "../src/arctic.ts";
 import { openDb, totals } from "../src/db.ts";
 import { HnClient } from "../src/hn.ts";
 import { dataPaths } from "../src/place.ts";
+import type { ClientOptions } from "../src/http.ts";
 import type { Source } from "../src/source.ts";
-import { sync } from "../src/sync.ts";
+import { sync, type SyncStep } from "../src/sync.ts";
 
-const SOURCES: Record<string, (log: (line: string) => void) => Source> = {
-  localllama: (log) => new ArcticClient({ log }),
-  hn: (log) => new HnClient({ log }),
+const SOURCES: Record<string, (options: ClientOptions) => Source> = {
+  localllama: (options) => new ArcticClient(options),
+  hn: (options) => new HnClient(options),
 };
 
 const defaults = {
@@ -47,7 +49,21 @@ let failed = false;
 console.log(`archive → ${options.db}`);
 const names = options.sources.length > 0 ? options.sources : Object.keys(SOURCES);
 for (const [index, name] of names.entries()) {
-  const source = SOURCES[name]!(log);
+  // the step last shown: a retry is shown as that step, waiting
+  let shown: (SyncStep & { phase: number; phases: number }) | undefined;
+  const show = (step: SyncStep) => {
+    // the phase: each source's posts, then its comments, in order
+    shown = { ...step, phase: index * 2 + (step.kind === "posts" ? 0 : 1), phases: names.length * 2 };
+    console.log(`progress ${JSON.stringify(shown)}`);
+  };
+  const source = SOURCES[name]!({
+    log,
+    retrying: options.progress
+      ? (retry) => {
+          if (shown) show({ ...shown, retry });
+        }
+      : undefined,
+  });
   try {
     const report = await sync({
       db,
@@ -55,13 +71,7 @@ for (const [index, name] of names.entries()) {
       days: options.days,
       refreshHours: options.refreshHours,
       log,
-      // the phase: each source's posts, then its comments, in order
-      progress: options.progress
-        ? (step) =>
-            console.log(
-              `progress ${JSON.stringify({ ...step, phase: index * 2 + (step.kind === "posts" ? 0 : 1), phases: names.length * 2 })}`,
-            )
-        : undefined,
+      progress: options.progress ? show : undefined,
     });
     const stored = totals(db, source.name);
     console.log(source.label);
