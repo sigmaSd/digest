@@ -174,6 +174,10 @@ nothing runs in the background.
 digest skill --install        # into ~/.agents/skills/digest, linked from ~/.claude/skills/digest
 ```
 
+It's a plain skill, [skill/SKILL.md](skill/SKILL.md), the same on every computer: it runs `digest`, and
+says where the installed app is when `digest` isn't on the PATH. Copy it wherever you keep your skills instead,
+if you prefer.
+
 Then ask your agent "what was in yesterday's digest?" or "what did HN make of the Nano Banana 3 launch?".
 The same commands work by hand:
 

@@ -21,7 +21,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { day, days, digest, openArchive, sql, status, thread } from "../src/archive.ts";
 import { yesterday } from "../src/pack.ts";
-import { APP_DIR, command, dataPaths, INSTALLED } from "../src/place.ts";
+import { APP_DIR, command, dataPaths } from "../src/place.ts";
 
 const USAGE = `usage: digest <command>
 
@@ -37,19 +37,8 @@ const USAGE = `usage: digest <command>
 DATE is YYYY-MM-DD (a local day), SOURCE hn or localllama.
 --data DIR before the command reads another data folder than ${dataPaths().data}.`;
 
-/**
- * How an agent runs this command here: the installed app's binary, or Node on the checkout, with the data
- * folder in use now (a checkout's launcher may point it elsewhere than data/).
- */
-function invocation(): string {
-  const quote = (path: string) => (/\s/.test(path) ? `"${path}"` : path);
-  if (!INSTALLED) return `node ${quote(join(APP_DIR, "app", "cli.ts"))} --data ${quote(dataPaths().data)}`;
-  // an AppImage runs from a mount that is gone once it quits: its own file is $APPIMAGE
-  return quote(process.env.APPIMAGE ?? process.execPath);
-}
-
 function skill(): string {
-  return readFileSync(join(APP_DIR, "skill", "SKILL.md"), "utf8").replaceAll("{{digest}}", invocation());
+  return readFileSync(join(APP_DIR, "skill", "SKILL.md"), "utf8");
 }
 
 /** The skill in ~/.agents/skills (Codex, opencode), and linked from ~/.claude/skills (Claude Code). */

@@ -6,13 +6,15 @@ description: Read the user's daily digest of Hacker News and r/LocalLLaMA, and t
 # digest
 
 digest keeps Hacker News (`hn`) and r/LocalLLaMA (`localllama`) in an archive on this computer, and an AI
-writes one digest a day from it. The command below reads both. It opens the archive read-only.
+writes one digest a day from it. The command below reads both; everything but `sync` only reads.
 
-Run it as:
+Run it as `digest <command>`. If `digest` isn't on the PATH, it's the installed app's own binary:
 
-```
-{{digest}} <command>
-```
+- Linux: `~/.local/share/digest-app/digest.AppImage`, or `/opt/digest/digest` from the .rpm or .deb
+- macOS: `/Applications/digest.app/Contents/MacOS/digest`
+- Windows: `%LOCALAPPDATA%\Programs\digest\digest.exe`
+- From a checkout of digest's source: `node <checkout>/app/cli.ts <command>` (add `--data DIR` before the
+  command if the app keeps its data elsewhere than the checkout's `data/`)
 
 | Command | What it prints |
 |---|---|
