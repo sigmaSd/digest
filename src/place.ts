@@ -6,7 +6,7 @@
 // - dataDir(): the archive, the digests, the chats. $DIGEST_DATA if set; else data/ in the checkout, as
 //   always; else, installed, ~/.local/share/digest ($XDG_DATA_HOME) on Linux, %LOCALAPPDATA%\digest on
 //   Windows, ~/Library/Application Support/digest on macOS.
-// - command(name): one of digest's commands (sync, daily, chat-tools) as its own process: `node
+// - command(name): one of digest's commands (sync, daily, chat-tools, cli) as its own process: `node
 //   app/<name>.ts` from the checkout, else Electron's own Node on the packed dist/app/<name>.mjs (an
 //   installed app has no other Node to count on).
 
@@ -56,10 +56,13 @@ export function dataPaths(data = dataDir()) {
   };
 }
 
+/** The command line's commands (app/cli.ts): `digest <one of these>` runs it instead of the window. */
+export const CLI_COMMANDS = ["days", "show", "thread", "day", "sql", "status", "sync", "skill", "help"];
+
 export type Command = { command: string; args: string[]; env: Record<string, string> };
 
 /** One of digest's commands as a process of its own (see the top). */
-export function command(name: "sync" | "daily" | "chat-tools", args: string[] = []): Command {
+export function command(name: "sync" | "daily" | "chat-tools" | "cli", args: string[] = []): Command {
   if (process.versions.electron) {
     return {
       command: process.execPath,

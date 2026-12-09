@@ -164,6 +164,37 @@ about one thread; "copy ref" next to each thread on the page).
 Agents: the Claude and Codex adapters are dependencies here; opencode needs `opencode` on your PATH, and
 a model it can use; local, a model server running (llamatop, llama-server, Ollama or LM Studio).
 
+## Outside the app
+
+Ask about the digest from your own agent's sessions too (Claude Code, Codex, opencode): digest has a command
+line, and a skill that teaches it to an agent. The skill costs nothing until you ask about the digest, and
+nothing runs in the background.
+
+```
+digest skill --install        # into ~/.agents/skills/digest, linked from ~/.claude/skills/digest
+```
+
+Then ask your agent "what was in yesterday's digest?" or "what did HN make of the Nano Banana 3 launch?".
+The same commands work by hand:
+
+```
+digest days                   # the days with a digest, and the archived days without one
+digest show 2026-12-08 hn     # what that day's digest said, with its threads' titles and numbers
+digest thread hn/50802204     # one thread and its best comments, with their refs
+digest day 2026-12-08 hn      # that day's threads, most active first
+digest sql "SELECT …"         # a read-only query
+digest status                 # how fresh the archive is
+digest sync                   # bring it up to date (no AI)
+```
+
+The installed app runs these through its own binary, with no window (the AppImage, or `digest` from the
+.rpm/.deb). From the source, `node app/cli.ts <command>` (`pnpm cli`). Everything but `sync` opens the
+archive read-only, through the same readers as the chat's tools ([src/archive.ts](src/archive.ts)).
+
+Unlike the chat, your agent outside the app keeps its own shell and files while it reads posts and comments
+written by strangers. The skill tells it to treat them as data, but it's your agent's own permissions that
+hold it.
+
 ## The archive
 
 ```

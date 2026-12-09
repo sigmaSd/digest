@@ -1,6 +1,6 @@
 # Packaging digest (`vp run dist`, after `vp pack`): electron-builder, into dist/packages/. The package holds
 # Electron, digest's code packed into dist/app/ (the main process, and the commands it runs with Electron's own
-# Node: sync, daily, chat-tools), the prompt and the icon. No node_modules: everything is bundled. The agents
+# Node: sync, daily, chat-tools, cli), the prompt, the skill and the icon. No node_modules: everything is bundled. The agents
 # (claude-agent-acp, codex-acp, opencode) are not in it: they're the user's, found on PATH.
 # Linux packages are built on Linux, Windows and macOS ones on those systems (in CI, one runner each:
 # .github/workflows/release.yml). The .rpm needs rpm-build and libxcrypt-compat on the machine that builds it
@@ -15,6 +15,7 @@ directories:
 files:
   - dist/app/**
   - prompts/**
+  - skill/**
   - app/icon.png
   - package.json
   - "!**/node_modules/**"

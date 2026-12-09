@@ -13,6 +13,7 @@
     "sync": "node app/sync.ts",
     "digest": "node app/digest.ts",
     "chat": "node app/chat.ts",
+    "cli": "node app/cli.ts",
     "serve": "node app/serve.ts",
     "daily": "node app/daily.ts",
     "timer": "node tools/timer.ts",

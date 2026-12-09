@@ -6,15 +6,18 @@
 //
 //   --dev        also print a link that opens the page in a normal browser (testing)
 //   --no-window  start without the window (testing, screenshots; stop it with Ctrl+C)
+//   <command>    one of the command line's (src/place.ts CLI_COMMANDS: `digest show`, `digest thread hn/…`):
+//                runs app/cli.ts on Electron's own Node instead, prints its answer and exits, no window
 // DIGEST_DATA moves the data (the archive, the digests, the chats: src/place.ts); DIGEST_USERDATA moves
 // Electron's own files (the window's place, journal.log). Tests and screenshots set both.
 
 import { app, type BrowserWindow, dialog, Menu, Notification, session, shell } from "electron";
 import { randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { startDigest } from "../../src/app-server.ts";
-import { APP_DIR, dataDir } from "../../src/place.ts";
+import { APP_DIR, CLI_COMMANDS, command, dataDir } from "../../src/place.ts";
 import { appMenu } from "./menu.ts";
 import { DOWNLOADS, installNow, watchUpdates } from "./updates.ts";
 import { openWindow } from "./windows.ts";
@@ -134,8 +137,19 @@ async function main() {
   if (!NO_WINDOW) mainWindow = createWindow(server.origin);
 }
 
+// `digest show …` (or `digest --data DIR show …`): the command line, before the single-instance lock (a
+// running window must not answer it)
+const args = process.argv.slice(app.isPackaged ? 1 : 2);
+const cli = CLI_COMMANDS.includes(args[0] === "--data" ? (args[2] ?? "") : (args[0] ?? ""));
+
+if (cli) {
+  const run = command("cli", args);
+  spawn(run.command, run.args, { stdio: "inherit", env: { ...process.env, ...run.env } }).on("exit", (code) =>
+    app.exit(code ?? 1),
+  );
+}
 // one digest: a second launch brings the first forward
-if (!app.requestSingleInstanceLock()) app.quit();
+else if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("window-all-closed", () => {
     if (!NO_WINDOW) app.quit();

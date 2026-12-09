@@ -30,6 +30,8 @@ export default defineConfig({
       sync: "app/sync.ts",
       daily: "app/daily.ts",
       "chat-tools": "app/chat-tools.ts",
+      // the command line (`digest show …`, shell/electron/main.ts), and digest's skill's way in
+      cli: "app/cli.ts",
       // the ACP adapters, run on Electron's Node over the user's own Claude Code and Codex (src/agents.ts)
       "claude-agent-acp": "node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
       "codex-acp": "node_modules/@agentclientprotocol/codex-acp/dist/index.js",
