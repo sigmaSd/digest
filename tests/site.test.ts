@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, test } from "vite-plus/test";
-import { daysScript, fullDays, landingPage, listDays, writeDayIndex } from "../src/days.ts";
+import { daysScript, fullDays, landingPage, listDays, unsyncedDays, writeDayIndex } from "../src/days.ts";
 import { site } from "../src/site.ts";
 import { withUpdates } from "../src/update.ts";
 
@@ -160,6 +160,15 @@ test("days: only days with a real share of posts count as archived", () => {
   ];
   expect(fullDays(counts)).toEqual(["2026-11-24", "2026-11-25", "2026-11-28"]);
   expect(fullDays([])).toEqual([]);
+});
+
+test("days: the days since the last sync can be made, after one", () => {
+  // synced on the 5th at 10:35: the 5th is only half in the archive, and today isn't over
+  const synced = new Date(2026, 11, 5, 10, 35).getTime() / 1000;
+  expect(unsyncedDays(synced, "2026-12-06")).toEqual(["2026-12-05"]);
+  expect(unsyncedDays(synced, "2026-12-08")).toEqual(["2026-12-05", "2026-12-06", "2026-12-07"]);
+  expect(unsyncedDays(synced, "2026-12-05")).toEqual([]);
+  expect(unsyncedDays(null, "2026-12-06")).toEqual([]);
 });
 
 test("site: today can be made so far, and a partial day that's over can be made whole", async () => {

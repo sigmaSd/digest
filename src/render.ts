@@ -667,6 +667,12 @@ const longDay = (day) => new Date(day + "T12:00:00").toLocaleDateString("en-GB",
 const clock = (seconds) => new Date(seconds * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const dayName = (day) => (day === "sync" ? "The archive" : day === today ? "Today so far" : longDay(day));
 let syncedAt = null;
+// as the server does: a day not over, only just over, or not wholly in the archive (past its last sync)
+function syncsFirst(day) {
+  const end = new Date(day + "T00:00:00");
+  end.setDate(end.getDate() + 1);
+  return end.getTime() / 1000 > Math.min(syncedAt || 0, Date.now() / 1000 - 6 * 3600);
+}
 function drawCalendar() {
   const [year, number] = month.split("-").map(Number);
   const lead = (new Date(year, number - 1, 1).getDay() + 6) % 7;
@@ -705,7 +711,7 @@ function drawCalendar() {
   if (asking) {
     html += '<div class="cal-ask"><p>Make ' + (asking === today ? "<strong>today so far</strong>" :
       "the digest for <strong>" + longDay(asking) + "</strong>") + "?</p>" +
-      '<p class="small">' + (asking === today ? "The archive is synced first. " : "") +
+      '<p class="small">' + (syncsFirst(asking) ? "The archive is synced first. " : "") +
       (madeBy || "The digest's agent") + " writes it, in about a minute or two.</p>" +
       '<button type="button" class="go" data-go="' + asking + '">Make it</button> ' +
       '<button type="button" data-cancel>Not now</button></div>';

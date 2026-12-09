@@ -83,3 +83,22 @@ export function fullDays(counts: { day: string; posts: number }[]): string[] {
     .map((count) => count.day)
     .sort();
 }
+
+/**
+ * The days over that the archive doesn't wholly have yet, from the one its last sync was in (`synced`, epoch
+ * seconds) to the day before `today`: fullDays leaves out that sync's half day, and later ones have nothing yet.
+ * They can be made all the same, the archive synced first.
+ */
+export function unsyncedDays(synced: number | null, today: string): string[] {
+  if (!synced) return [];
+  const days: string[] = [];
+  const at = new Date(synced * 1000);
+  for (let n = 0; ; n++) {
+    const day = new Date(at.getFullYear(), at.getMonth(), at.getDate() + n);
+    const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()]
+      .map((part) => String(part).padStart(2, "0"))
+      .join("-");
+    if (date >= today) return days;
+    days.push(date);
+  }
+}

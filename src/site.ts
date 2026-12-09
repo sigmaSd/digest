@@ -282,7 +282,7 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
   }
 }
 
-function localToday(): string {
+export function localToday(): string {
   const now = new Date();
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
     .map((n) => String(n).padStart(2, "0"))

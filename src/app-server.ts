@@ -9,7 +9,7 @@ import type { Server } from "node:http";
 import { agentSpecs } from "./agents.ts";
 import { chatSetup } from "./chat-setup.ts";
 import { readRun, runFile, runJobs } from "./daily-run.ts";
-import { fullDays } from "./days.ts";
+import { fullDays, unsyncedDays } from "./days.ts";
 import { getMeta, openDb } from "./db.ts";
 import { Jobs } from "./jobs.ts";
 import { makeDay } from "./make-day.ts";
@@ -17,7 +17,7 @@ import { serve } from "./node-http.ts";
 import { dayOf } from "./pack.ts";
 import { APP_DIR, dataPaths } from "./place.ts";
 import { runSync, syncDetail, type SyncProgress } from "./run-sync.ts";
-import { site, SYNC } from "./site.ts";
+import { localToday, site, SYNC } from "./site.ts";
 import { writer, type Writer } from "./summarise.ts";
 import { dailyCommand, defaultPlace, installTimer, readUnits, removeTimer, timerStatus } from "./timer.ts";
 import type { Update } from "./update.ts";
@@ -69,8 +69,9 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
   const db = openDb(paths.db);
   // A job is a day to make, or "sync": the archive brought up to date, no AI (the page's Sync button).
   const jobs = new Jobs(async (date, progress, signal) => {
-    // A day not over yet, or only just over, needs the archive's latest first.
-    if (date === SYNC || dayOf(date).to > Date.now() / 1000 - 6 * 3600) {
+    // A day not over yet, only just over, or not wholly in the archive needs the archive's latest first.
+    const end = date === SYNC ? 0 : dayOf(date).to;
+    if (date === SYNC || end > Date.now() / 1000 - 6 * 3600 || end > (synced() ?? 0)) {
       const started = Date.now();
       const report = (state: "syncing" | "done", step?: SyncProgress) =>
         progress("sync", {
@@ -106,7 +107,14 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
         .all() as { day: string; posts: number }[];
       archived = { days: fullDays(counts), at: Date.now() };
     }
-    return archived.days;
+    // and the days since the last sync, made after one
+    const behind = unsyncedDays(synced(), localToday());
+    return [...new Set([...archived.days, ...behind])].sort();
+  };
+  // the older of the sources' last syncs: the archive is as fresh as that
+  const synced = () => {
+    const times = ["hn", "localllama"].map((source) => Number(getMeta(db, `${source}:synced_at`) ?? 0));
+    return Math.min(...times) || null;
   };
   // The daily run's jobs among these (src/daily-run.ts): its file read when it changed, and while a run is
   // under way (to see it stopped), every two seconds.
@@ -142,11 +150,7 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
     chat: (request) => chat.handle(request),
     jobs,
     archived: archivedDays,
-    synced: () => {
-      // the older of the sources' last syncs: the archive is as fresh as that
-      const times = ["hn", "localllama"].map((source) => Number(getMeta(db, `${source}:synced_at`) ?? 0));
-      return Math.min(...times) || null;
-    },
+    synced,
     by,
     ...(options.version ? { version: options.version } : {}),
     ...(updates
