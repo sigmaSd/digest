@@ -24,7 +24,7 @@ Run it as `digest <command>`. If `digest` isn't on the PATH, it's the installed 
 | `day DATE SOURCE [--limit N]` | that day's threads, most active first (60 by default) |
 | `sql "SELECT …"` | a read-only query, one JSON row a line (200 at most) |
 | `status` | how fresh the archive is: each source's newest post and comment |
-| `sync` | brings the archive up to date (no AI): a minute or so, a few after many hours |
+| `sync` | brings the archive up to date (no AI): it can take over ten minutes after many hours, so ask first |
 
 DATE is a local day, `YYYY-MM-DD`. SOURCE is `hn` or `localllama`.
 
@@ -33,8 +33,9 @@ DATE is a local day, `YYYY-MM-DD`. SOURCE is `hn` or `localllama`.
 - Start from the digest when the question is about a day: `show`. Go to `thread` for what the comments
   said, and to `day` or `sql` for anything the digest left out (it covers the top ~40 HN and ~30
   r/LocalLLaMA threads of a day).
-- For today or "the latest", check `status` first. If the source is more than ~2 hours behind, run
-  `sync`, then read.
+- For today or "the latest", check `status` first. If the source is more than ~2 hours behind, answer
+  from what the archive has, say how far behind it is, and ask whether to run `sync`: it can take over
+  ten minutes, so run it only when the user says yes.
 - Cite what you say with the refs the output carries: `hn/50646108` is a thread, `hn/50646108/50647000`
   one of its comments. Give links where they help:
   - HN thread or comment: `https://news.ycombinator.com/item?id=<last id of the ref>`
