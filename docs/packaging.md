@@ -71,6 +71,11 @@ must match. A tag push rebuilds and replaces (`--clobber`) anything uploaded by 
 
 ## Tried so far
 
+0.1.5 (December 2026, Fedora 45): the command line (`digest status`, `show`, `days`, `skill`) through the
+AppImage built locally, and through `electron .` with the app already running (no window, the running one not
+brought forward). Not tried on Windows or macOS, where an app built as a GUI program may show no output in a
+terminal.
+
 0.1.2 (December 2026): the first Windows and macOS packages, built by CI, where the tests also pass on both;
 not started by anyone on those systems yet.
 

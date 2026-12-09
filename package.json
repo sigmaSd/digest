@@ -1,6 +1,6 @@
 {
   "name": "digest",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "A daily digest of Hacker News and r/LocalLLaMA, written by your own AI agent from a local archive of both.",
   "homepage": "https://github.com/sigmaSd/digest",
