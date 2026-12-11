@@ -23,20 +23,29 @@ export type ClientOptions = {
   retrying?: (retry: Retry) => void;
 };
 
-const TRIES = 6;
-
 /** Paces and retries requests to one service. */
 export class PacedRequests {
   #gapMs: number;
   #retryMs: number;
+  #maxRetryMs: number;
+  #tries: number;
   #request: JsonRequest;
   #log: (line: string) => void;
   #retrying: (retry: Retry) => void;
   #lastRequest = 0;
 
-  constructor(options: ClientOptions, defaults: { gapMs: number; request: JsonRequest }) {
+  /**
+   * `tries` per request (6 by default), the backoff doubling from `retryMs` up to `maxRetryMs` (no cap by
+   * default): a server that turns requests away at random wants many quick tries, not a few long waits.
+   */
+  constructor(
+    options: ClientOptions,
+    defaults: { gapMs: number; request: JsonRequest; tries?: number; maxRetryMs?: number },
+  ) {
     this.#gapMs = options.gapMs ?? defaults.gapMs;
     this.#retryMs = options.retryMs ?? 2000;
+    this.#maxRetryMs = defaults.maxRetryMs ?? Infinity;
+    this.#tries = defaults.tries ?? 6;
     this.#request = options.request ?? defaults.request;
     this.#log = options.log ?? (() => {});
     this.#retrying = options.retrying ?? (() => {});
@@ -44,18 +53,19 @@ export class PacedRequests {
 
   async get<T>(url: URL): Promise<T> {
     let reason = "";
-    for (let attempt = 0; attempt < TRIES; attempt++) {
+    const tries = this.#tries;
+    for (let attempt = 0; attempt < tries; attempt++) {
       await this.#pace();
       const result = await this.#request(url);
       if (result.data !== null && result.data !== undefined) return result.data as T;
       reason = result.error ?? "empty response";
-      const wait = result.retryAfterMs ?? this.#retryMs * 2 ** attempt;
+      const wait = result.retryAfterMs ?? Math.min(this.#retryMs * 2 ** attempt, this.#maxRetryMs);
       const seconds = Math.round(wait / 1000);
-      this.#log(`retry ${attempt + 1}/${TRIES} in ${seconds}s: ${reason}`);
-      this.#retrying({ attempt: attempt + 1, tries: TRIES, seconds, reason });
+      this.#log(`retry ${attempt + 1}/${tries} in ${seconds}s: ${reason}`);
+      this.#retrying({ attempt: attempt + 1, tries, seconds, reason });
       await sleep(wait);
     }
-    throw new Error(`${url.host}${url.pathname}: ${reason} (gave up after ${TRIES} tries)`);
+    throw new Error(`${url.host}${url.pathname}: ${reason} (gave up after ${tries} tries)`);
   }
 
   async #pace(): Promise<void> {
@@ -78,8 +88,11 @@ export async function getJson(url: URL, userAgent: string): Promise<Answer> {
   }
 
   const text = await response.text();
+  // Only a 429 means "wait until the window resets": Arctic Shift sends x-ratelimit-reset on every answer
+  // (the seconds left in its current minute), and waiting it out after a busy "Timeout" only spent a
+  // minute per try.
   const reset = Number(response.headers.get("x-ratelimit-reset"));
-  const retryAfterMs = reset > 0 ? reset * 1000 : undefined;
+  const retryAfterMs = response.status === 429 && reset > 0 ? reset * 1000 : undefined;
 
   if (response.status === 400 || response.status === 403 || response.status === 404) {
     throw new Error(`${url.host}${url.pathname}: http ${response.status} ${text.slice(0, 200)}`);

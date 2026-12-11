@@ -76,7 +76,7 @@ test("requests: an empty answer with an error is retried, and the retry heard of
 
   expect(pages).toHaveLength(1);
   expect(calls).toHaveLength(3);
-  expect(retries).toEqual([{ attempt: 1, tries: 6, seconds: 0, reason: "Timeout. Maybe slow down a bit" }]);
+  expect(retries).toEqual([{ attempt: 1, tries: 15, seconds: 0, reason: "Timeout. Maybe slow down a bit" }]);
 });
 
 test("comments: Reddit's t3_/t1_ prefixes become plain ids, and a top-level comment has no parent", async () => {

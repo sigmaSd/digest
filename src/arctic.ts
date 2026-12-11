@@ -3,8 +3,8 @@
 // serves the same records, a minute or two behind. It archives a post or comment at score 1 and fills in
 // the real score over ~36 h, which is what the sync's refresh window is for.
 //
-// Requests are sequential and paced: the API is free and answers "Timeout. Maybe slow down a bit" when
-// pushed (or just busy). Pages are `limit=auto`: 100 to 1,000 items, as many as the server has room for,
+// Requests are sequential and paced: the API is free and answers "Timeout. Maybe slow down a bit" (http
+// 422) when pushed or just busy, to any request at random, so each one is retried many times. Pages are `limit=auto`: 100 to 1,000 items, as many as the server has room for,
 // so a quiet archive takes a week-long backfill in a few dozen pages and a busy one in a few hundred.
 
 import { getJson, PacedRequests, type ClientOptions, type JsonRequest } from "./http.ts";
@@ -57,8 +57,15 @@ export class ArcticClient implements Source {
   #requests: PacedRequests;
 
   constructor(options: ClientOptions = {}) {
-    // The archive asks for a couple of requests per second at most.
-    this.#requests = new PacedRequests(options, { gapMs: 1000, request: arcticRequest });
+    // The archive asks for a couple of requests per second at most. When busy it turns away a fifth to a
+    // half of requests at random, whatever their size; a catch-up is ~100 pages, so 6 tries a page lost
+    // most long syncs. 15 tries, waits doubling from 2 s to at most 30 s: ~5 min before giving up a page.
+    this.#requests = new PacedRequests(options, {
+      gapMs: 1000,
+      request: arcticRequest,
+      tries: 15,
+      maxRetryMs: 30_000,
+    });
   }
 
   async *posts(range: Range): AsyncGenerator<Post[]> {
