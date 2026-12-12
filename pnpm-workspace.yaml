@@ -87,3 +87,9 @@ auditConfig:
     # glob (moderate, fixed in 14.0.6): reached only through electron-builder's @electron/asar, globbing digest's
     # own files while a package is built — not in the app
     - GHSA-c6wh-w8c3-cv3g
+
+# The ACP adapters' own copies of Claude Code and Codex (some 800 MB): acp-chat runs the user's installed
+# `claude` and `codex` instead (acp-chat 0.6.2), and the packaged app never carried them.
+ignoredOptionalDependencies:
+  - "@anthropic-ai/claude-agent-sdk-*"
+  - "@openai/codex-*"
