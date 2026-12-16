@@ -9,6 +9,7 @@ import { afterAll, expect, test } from "vite-plus/test";
 import { daysScript, fullDays, landingPage, listDays, unsyncedDays, writeDayIndex } from "../src/days.ts";
 import { site } from "../src/site.ts";
 import { withUpdates } from "../src/update.ts";
+import { withPhoneLayout } from "../src/devices.ts";
 
 const folder = join(
   fileURLToPath(new URL("..", import.meta.url)),
@@ -79,7 +80,7 @@ test("site: the latest day, a day's page, the list of days and the chat's routes
   expect(root.status).toBe(302);
   expect(root.headers.get("location")).toBe("/2026-11-30/index.html");
   const page = await get("/2026-11-29/index.html");
-  expect(await page.text()).toBe("<p>page 2026-11-29</p>");
+  expect(await page.text()).toBe(withPhoneLayout("<p>page 2026-11-29</p>"));
   expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   expect((await get("/2026-11-29/")).headers.get("location")).toBe("/2026-11-29/index.html");
   expect((await get("/2026-11-28/index.html")).status).toBe(404);
@@ -273,7 +274,7 @@ test("site: the desktop app's new version, offered in a bar on every page it ser
     );
   // pages saved before the bar existed get it too
   expect(await (await call("/2026-11-29/index.html")).text()).toBe(
-    '<p>page 2026-11-29</p><script src="/update.js"></script>',
+    withUpdates(withPhoneLayout("<p>page 2026-11-29</p>")),
   );
   const script = await call("/update.js");
   expect(script.headers.get("content-type")).toContain("javascript");

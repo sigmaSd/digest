@@ -103,6 +103,8 @@ async function main() {
     sameSite: "strict",
   });
   console.log(`digest ${app.getVersion()}: data in ${dataDir()}`);
+  const devices = server.devices();
+  if (devices.on) console.log(`From your other devices: ${devices.url ?? `not yet (${devices.error})`}`);
 
   watchUpdates(
     (version) => {

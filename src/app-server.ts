@@ -1,9 +1,11 @@
 // digest's local server, as `pnpm serve` (app/serve.ts) and the desktop app (shell/electron/main.ts) start
 // it: the day pages, the chat (acp-chat, the archive's three read-only tools, saved as it goes), making
 // missing days and syncing (src/jobs.ts), the daily timer (src/timer.ts) and its runs (src/daily-run.ts). Who
-// may use it: src/site.ts.
+// may use it: src/site.ts. With "Open from your other devices" on (src/devices.ts), the same pages also on this
+// computer's tailnet addresses, for the user's own devices.
 
 import { chatServer, AGENTS } from "@sigmasd/acp-chat";
+import { listen, type TailnetListener, type TailnetState, type TailscaleRunner } from "@sigmasd/tailnet";
 import { mkdirSync, statSync } from "node:fs";
 import type { Server } from "node:http";
 import { agentSpecs } from "./agents.ts";
@@ -13,7 +15,8 @@ import { fullDays, unsyncedDays } from "./days.ts";
 import { getMeta, openDb } from "./db.ts";
 import { Jobs } from "./jobs.ts";
 import { makeDay } from "./make-day.ts";
-import { serve } from "./node-http.ts";
+import { DEVICES_PORT, qrCode, readDevicesSetting, writeDevicesSetting } from "./devices.ts";
+import { nodeHandler, serve } from "./node-http.ts";
 import { dayOf } from "./pack.ts";
 import { APP_DIR, dataPaths } from "./place.ts";
 import { runSync, syncDetail, type SyncProgress } from "./run-sync.ts";
@@ -40,11 +43,15 @@ export type DigestServerOptions = {
     /** Open the page to download it from (a .rpm or .deb). */
     download: () => void;
   };
+  /** The tailnet listener's port (8731) and the `tailscale` command: tests change them. */
+  tailnet?: { port?: number; run?: TailscaleRunner };
 };
 
 export type DigestServer = {
   port: number;
   origin: string;
+  /** "Open from your other devices": on or not, and where. */
+  devices: () => { on: boolean; url: string | null; error: string | null };
   /** A new version found (the pages show it in a bar under their header). */
   setUpdate: (update: Update) => void;
   close: () => void;
@@ -138,6 +145,36 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
   let update: Update | null = null;
   const updates = options.updates;
 
+  // "Open from your other devices": the listener while the setting is on
+  let tailnet: TailnetListener | null = null;
+  let tailnetState: TailnetState | null = null;
+  const devicesState = () => {
+    const url = tailnet ? (tailnetState?.url ?? null) : null;
+    return {
+      on: tailnet !== null,
+      url,
+      qr: url ? qrCode(url) : null,
+      error: tailnet ? (tailnetState?.error ?? null) : null,
+    };
+  };
+  const openToDevices = async (on: boolean) => {
+    if (on && !tailnet) {
+      tailnet = await listen(
+        (req, res, device) => nodeHandler((request) => handler(request, { device: device.name }))(req, res),
+        {
+          port: options.tailnet?.port ?? DEVICES_PORT,
+          app: "digest",
+          onChange: (state) => (tailnetState = state),
+          ...(options.tailnet?.run ? { run: options.tailnet.run } : {}),
+        },
+      );
+    } else if (!on && tailnet) {
+      tailnet.close();
+      tailnet = null;
+      tailnetState = null;
+    }
+  };
+
   let server: Server | null = null;
   const port = () => {
     const address = server?.address();
@@ -174,6 +211,14 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
         return timerStatus(timerPlace);
       },
     },
+    devices: {
+      state: devicesState,
+      set: async (on) => {
+        writeDevicesSetting(paths.settings, on);
+        await openToDevices(on);
+        return devicesState();
+      },
+    },
   });
 
   try {
@@ -184,14 +229,17 @@ export async function startDigest(options: DigestServerOptions): Promise<DigestS
     db.close();
     throw error;
   }
+  if (readDevicesSetting(paths.settings)) await openToDevices(true);
   return {
     port: port(),
     origin: `http://127.0.0.1:${port()}`,
+    devices: devicesState,
     setUpdate(found) {
       update = found;
     },
     close() {
       clearInterval(watching);
+      tailnet?.close();
       chat.close();
       server?.close();
       server?.closeAllConnections();

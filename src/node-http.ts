@@ -51,20 +51,26 @@ async function send(res: ServerResponse, response: Response): Promise<void> {
   res.end();
 }
 
+/** node:http's side of `handler`: for a server of its own (serve), or the tailnet's (src/app-server.ts). */
+export function nodeHandler(handler: Handler): (message: IncomingMessage, res: ServerResponse) => void {
+  return (message, res) =>
+    void (async () => {
+      const abort = new AbortController();
+      res.on("close", () => abort.abort());
+      let response: Response;
+      try {
+        response = await handler(toRequest(message, abort.signal));
+      } catch (error) {
+        console.error(error);
+        response = Response.json({ error: (error as Error).message }, { status: 500 });
+      }
+      await send(res, response);
+    })();
+}
+
 /** Listens on `hostname:port` and answers with `handler`. */
 export function serve(handler: Handler, hostname: string, port: number): Promise<Server> {
-  const server = createServer(async (message, res) => {
-    const abort = new AbortController();
-    res.on("close", () => abort.abort());
-    let response: Response;
-    try {
-      response = await handler(toRequest(message, abort.signal));
-    } catch (error) {
-      console.error(error);
-      response = Response.json({ error: (error as Error).message }, { status: 500 });
-    }
-    await send(res, response);
-  });
+  const server = createServer(nodeHandler(handler));
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, hostname, () => resolve(server));

@@ -2,7 +2,9 @@
 
 The digest lives on the PC: the archive, the day pages, the agents that write them. To read it on the phone,
 the desktop app shows its own window there too, in the phone's browser, over Tailscale, as helix-top does: no
-Android app, nothing to sync. Proposed on 2026-12-10, not built yet.
+Android app, nothing to sync. Proposed on 2026-12-10, built on 2026-12-16 (src/devices.ts, tests/devices.test.ts):
+the setting is a Devices button in the header (an icon only on a phone). Not yet checked on the Redmi itself:
+the layout was looked at at 375 px in a browser, and the listener tried from this PC over its own tailnet name.
 
 **Needs first:** `@sigmasd/tailnet` ([helix-top's plan](../../../helix-top/docs/plans/tailnet-package.md)).
 

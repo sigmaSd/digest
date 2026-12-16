@@ -42,6 +42,8 @@ small adapters that let it talk to them, and runs your own program, found where 
   once it's back). The button says when the last run was and how it went.
 - **Chat** asks about the whole day, **Ask** about one card. The agent can only read the archive (three
   read-only tools): no files, no shell, no web. Chats are saved; **History** reopens them.
+- **Devices** opens digest on your phone or laptop, in its browser, over Tailscale: only your own devices, no
+  password (scan the QR code). The daily timer and updates stay on the computer.
 
 ![The calendar of December 2026, open under the date: the 1st has a digest, the 2nd (today) can be made so far.](docs/releases/images/0.1.0-calendar.webp)
 

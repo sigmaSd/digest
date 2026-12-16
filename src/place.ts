@@ -53,6 +53,8 @@ export function dataPaths(data = dataDir()) {
     chatWork: join(data, "chat"),
     /** The digest writers' working folder. */
     agentWork: join(data, "agent-work"),
+    /** The app's settings: "Open from your other devices" (src/devices.ts). */
+    settings: join(data, "settings.json"),
   };
 }
 

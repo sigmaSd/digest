@@ -13,6 +13,9 @@
 //   GET  /api/update   the desktop app's new version (src/update.ts): {version, ready}, or null
 //   POST /api/update   restart into it (ready), or open its download page
 //   GET  /update.js    the pages' bar for it, added to each page served (the desktop app only)
+//   GET  /api/devices  "Open from your other devices" (src/devices.ts): {on, url, qr, error}
+//   POST /api/devices  {on: true|false} → the same
+//   GET  /devices.js   its button, added to each page the window shows
 //
 // The chat and the jobs drive your own agents on your subscriptions, so only you get in:
 //
@@ -21,6 +24,10 @@
 // - Only your browser: the address the server prints carries a token; opening it sets a cookie (HttpOnly,
 //   SameSite=Strict) that every later request needs. Other sites' pages never send it.
 // - Only this page's own posts: a POST must come from the same origin (and the chat routes want JSON).
+//
+// From the user's other devices (src/devices.ts), the tailnet listener has already let in only their own
+// devices, by the right name, writes from its own pages: the handler is told so (`from`) and needs no token,
+// nor takes one. What stays the desktop's is refused there: the daily timer, updates, the setting itself.
 
 import { timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -29,6 +36,7 @@ import { daysScript, landingPage, listDays, partialDays } from "./days.ts";
 import type { Jobs } from "./jobs.ts";
 import { renderWelcome } from "./render.ts";
 import { TIME, type TimerStatus } from "./timer.ts";
+import { DEVICES_SCRIPT, type DevicesState, withDevices, withPhoneLayout } from "./devices.ts";
 import { UPDATE_SCRIPT, type Update, withUpdates } from "./update.ts";
 
 export type SiteOptions = {
@@ -64,7 +72,18 @@ export type SiteOptions = {
     /** Restart into it, or open its download page (the user clicked the bar's button). */
     take: () => void;
   };
+  /** "Open from your other devices" (src/devices.ts); without it, no /api/devices. */
+  devices?: {
+    state: () => DevicesState;
+    set: (on: boolean) => Promise<DevicesState>;
+  };
 };
+
+/** A request from another of the user's devices, over the tailnet listener: which. */
+export type From = { device: string };
+
+/** What another of the user's devices is refused: the timer, the setting that let it in (updates: their POST). */
+const DESKTOP_ONLY = ["/api/timer", "/api/devices", "/devices.js", "/update.js"];
 
 /** The sync job's name among the days' (POST /api/sync). */
 export const SYNC = "sync";
@@ -79,13 +98,14 @@ const HEADERS = {
     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
 };
 
-export function site(options: SiteOptions): (request: Request) => Promise<Response> {
+export function site(options: SiteOptions): (request: Request, from?: From) => Promise<Response> {
   const port = typeof options.port === "function" ? options.port : () => options.port as number;
   const expected = Buffer.from(options.token);
 
-  return async (request) => {
+  return async (request, from) => {
     const url = new URL(request.url);
     const host = request.headers.get("host") ?? "";
+    if (from) return served(request, url, from);
     if (host !== `127.0.0.1:${port()}` && host !== `localhost:${port()}`)
       return text(403, "This server only answers on its own address.");
 
@@ -109,15 +129,37 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
       const origin = request.headers.get("origin");
       if (origin !== null && origin !== `http://${host}`) return text(403, "Not from this page.");
     }
+    return served(request, url);
+  };
 
+  /** What the window, or another of the user's devices (`from`), is answered once let in. */
+  async function served(request: Request, url: URL, from?: From): Promise<Response> {
+    const path = url.pathname;
+    if (from) {
+      if (url.searchParams.has("token")) {
+        // never needed here, and never taken: the address without it
+        url.searchParams.delete("token");
+        return redirect(url.pathname + url.search);
+      }
+      if (DESKTOP_ONLY.includes(path) || (path === "/api/update" && request.method !== "GET"))
+        return text(403, `That's for the window on the computer itself, not ${from.device}.`);
+    }
     const chat = await options.chat(request);
     if (chat) return chat;
-    if (url.pathname.startsWith("/api/")) return api(request, url.pathname);
+    if (path.startsWith("/api/")) return api(request, path);
     if (request.method !== "GET" && request.method !== "HEAD") return text(405, "Only GET here.");
 
     const days = listDays(options.folder);
-    const path = url.pathname;
-    if (path === "/update.js" && options.update) {
+    if (path === "/devices.js" && options.devices && !from) {
+      return new Response(DEVICES_SCRIPT, {
+        headers: {
+          ...HEADERS,
+          "content-type": "text/javascript; charset=utf-8",
+          "cache-control": "no-cache",
+        },
+      });
+    }
+    if (path === "/update.js" && options.update && !from) {
       return new Response(UPDATE_SCRIPT, {
         headers: {
           ...HEADERS,
@@ -126,8 +168,14 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
         },
       });
     }
-    // a day's page as saved, with the update bar when the desktop app has one to show
-    const shown = (html: string) => page(options.update ? withUpdates(html) : html);
+    // a day's page as saved, with the update bar when the desktop app has one to show and the devices button,
+    // in the window only
+    const shown = (saved: string) => {
+      const html = withPhoneLayout(saved);
+      if (from) return page(html);
+      const updated = options.update ? withUpdates(html) : html;
+      return page(options.devices ? withDevices(updated) : updated);
+    };
     // before any digest: where to start (making days here), or how (without)
     const first = () =>
       options.jobs ? shown(renderWelcome((options.today ?? localToday)())) : page(landingPage(days));
@@ -153,7 +201,7 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
       return text(404, `No digest for ${day[1]}: make it with \`pnpm digest -- --date ${day[1]}\`.`);
     }
     return text(404, "Nothing here.");
-  };
+  }
 
   async function api(request: Request, path: string): Promise<Response> {
     const today = (options.today ?? localToday)();
@@ -247,6 +295,23 @@ export function site(options: SiteOptions): (request: Request) => Promise<Respon
       if (!update.current()) return text(409, "No new version to take.");
       update.take();
       return new Response(null, { status: 204 });
+    }
+    if (path === "/api/devices") {
+      const devices = options.devices;
+      if (!devices) return text(404, "Not offered here.");
+      const fresh = { headers: { "cache-control": "no-store" } };
+      if (request.method === "GET") return Response.json(devices.state(), fresh);
+      if (request.method !== "POST") return text(405, "GET or POST.");
+      if (!(request.headers.get("content-type") ?? "").startsWith("application/json"))
+        return text(415, "Send JSON.");
+      let on: unknown;
+      try {
+        on = ((await request.json()) as { on?: unknown }).on;
+      } catch {
+        // not JSON: refused below
+      }
+      if (typeof on !== "boolean") return text(400, '{"on": true} or {"on": false}');
+      return Response.json(await devices.set(on), fresh);
     }
     if (path === "/api/events" && request.method === "GET") {
       const jobs = options.jobs;

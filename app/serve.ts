@@ -55,6 +55,8 @@ try {
 }
 console.log(`Digest: ${server.origin}/?token=${token}`);
 console.log("(open it once per browser; Ctrl+C stops the server and the agents)");
+const devices = server.devices();
+if (devices.on) console.log(`From your other devices: ${devices.url ?? `not yet (${devices.error})`}`);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
