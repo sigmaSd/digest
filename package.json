@@ -25,8 +25,8 @@
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "^0.113.0",
     "@agentclientprotocol/codex-acp": "^2.12.1",
-    "@sigmasd/acp-chat": "link:../acp-chat",
-    "@sigmasd/tailnet": "link:../tailnet",
+    "@sigmasd/acp-chat": "^0.7.0",
+    "@sigmasd/tailnet": "^0.1.0",
     "electron-updater": "6.8.11",
     "uqr": "^0.1.3"
   },
