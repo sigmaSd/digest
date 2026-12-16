@@ -160,46 +160,50 @@ function ask(port: number, from: string, path: string, host = `fedora-2.tail0.ts
   });
 }
 
-test("the app server: the setting kept, the listener on the tailnet for the user's own devices only", async () => {
-  const data = join(root, "data");
-  mkdirSync(join(data, "digests", "2026-11-30"), { recursive: true });
-  writeFileSync(join(data, "digests", "2026-11-30", "index.html"), "<body><p>served</p></body>");
-  const port = 18000 + Number(process.env.VITEST_POOL_ID ?? 0) * 7 + 731;
-  const server = await startDigest({ port: 0, token, data, tailnet: { port, run: tailscale } });
-  try {
-    expect(server.devices()).toMatchObject({ on: false, url: null });
-    const set = await fetch(`${server.origin}/api/devices`, {
-      method: "POST",
-      headers: { ...json, cookie: `digest-token=${token}` },
-      body: '{"on":true}',
-    });
-    const state = (await set.json()) as { on: boolean; url: string; qr: string };
-    expect(state.on).toBe(true);
-    expect(state.url).toBe(`http://fedora-2.tail0.ts.net:${port}/`);
-    expect(state.qr).toContain("<svg");
-    expect(JSON.parse(readFileSync(join(data, "settings.json"), "utf8"))).toEqual({ otherDevices: true });
+// The phone's requests come from 127.0.0.2: macOS has only 127.0.0.1 unless an alias is added, so not there.
+test.skipIf(process.platform === "darwin")(
+  "the app server: the setting kept, the listener on the tailnet for the user's own devices only",
+  async () => {
+    const data = join(root, "data");
+    mkdirSync(join(data, "digests", "2026-11-30"), { recursive: true });
+    writeFileSync(join(data, "digests", "2026-11-30", "index.html"), "<body><p>served</p></body>");
+    const port = 18000 + Number(process.env.VITEST_POOL_ID ?? 0) * 7 + 731;
+    const server = await startDigest({ port: 0, token, data, tailnet: { port, run: tailscale } });
+    try {
+      expect(server.devices()).toMatchObject({ on: false, url: null });
+      const set = await fetch(`${server.origin}/api/devices`, {
+        method: "POST",
+        headers: { ...json, cookie: `digest-token=${token}` },
+        body: '{"on":true}',
+      });
+      const state = (await set.json()) as { on: boolean; url: string; qr: string };
+      expect(state.on).toBe(true);
+      expect(state.url).toBe(`http://fedora-2.tail0.ts.net:${port}/`);
+      expect(state.qr).toContain("<svg");
+      expect(JSON.parse(readFileSync(join(data, "settings.json"), "utf8"))).toEqual({ otherDevices: true });
 
-    const phone = await ask(port, "127.0.0.2", "/2026-11-30/index.html");
-    expect(phone).toEqual({ status: 200, body: withPhoneLayout("<body><p>served</p></body>") });
-    expect((await ask(port, "127.0.0.3", "/2026-11-30/index.html")).status).toBe(403); // another user's
-    expect((await ask(port, "127.0.0.2", "/", "evil.example:80")).status).toBe(403); // a wrong Host
-    expect((await ask(port, "127.0.0.2", "/api/timer")).status).toBe(403);
+      const phone = await ask(port, "127.0.0.2", "/2026-11-30/index.html");
+      expect(phone).toEqual({ status: 200, body: withPhoneLayout("<body><p>served</p></body>") });
+      expect((await ask(port, "127.0.0.3", "/2026-11-30/index.html")).status).toBe(403); // another user's
+      expect((await ask(port, "127.0.0.2", "/", "evil.example:80")).status).toBe(403); // a wrong Host
+      expect((await ask(port, "127.0.0.2", "/api/timer")).status).toBe(403);
 
-    await fetch(`${server.origin}/api/devices`, {
-      method: "POST",
-      headers: { ...json, cookie: `digest-token=${token}` },
-      body: '{"on":false}',
-    });
-    await expect(ask(port, "127.0.0.2", "/")).rejects.toThrow(/ECONNREFUSED/);
-  } finally {
-    server.close();
-  }
-  // on at the next start, as left
-  writeFileSync(join(data, "settings.json"), '{"otherDevices": true}\n');
-  const again = await startDigest({ port: 0, token, data, tailnet: { port, run: tailscale } });
-  try {
-    expect(again.devices()).toMatchObject({ on: true, url: `http://fedora-2.tail0.ts.net:${port}/` });
-  } finally {
-    again.close();
-  }
-});
+      await fetch(`${server.origin}/api/devices`, {
+        method: "POST",
+        headers: { ...json, cookie: `digest-token=${token}` },
+        body: '{"on":false}',
+      });
+      await expect(ask(port, "127.0.0.2", "/")).rejects.toThrow(/ECONNREFUSED/);
+    } finally {
+      server.close();
+    }
+    // on at the next start, as left
+    writeFileSync(join(data, "settings.json"), '{"otherDevices": true}\n');
+    const again = await startDigest({ port: 0, token, data, tailnet: { port, run: tailscale } });
+    try {
+      expect(again.devices()).toMatchObject({ on: true, url: `http://fedora-2.tail0.ts.net:${port}/` });
+    } finally {
+      again.close();
+    }
+  },
+);
