@@ -202,8 +202,8 @@ importers:
         specifier: ^2.12.1
         version: 2.12.1
       '@sigmasd/acp-chat':
-        specifier: ^0.6.2
-        version: 0.6.2
+        specifier: link:../acp-chat
+        version: link:../acp-chat
       electron-updater:
         specifier: 6.8.11
         version: 6.8.11(supports-color@7.2.0)
@@ -652,15 +652,6 @@ packages:
 
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
-
-  '@sigmasd/acp-chat@0.6.2':
-    resolution: {integrity: sha512-0zQ/MOLr+iQ5wyit2uq4yvQgSvLNsHwcoNUU6GjsnmSoZkX0X6mQ2LJBilkqsYfBv409zFw2FGe5Gx6dQzCfUA==}
-    engines: {node: '>=24.11'}
-    peerDependencies:
-      transcribe-cpp: ^0.5.1 || ^0.6.0
-    peerDependenciesMeta:
-      transcribe-cpp:
-        optional: true
 
   '@sindresorhus/is@4.6.0':
     resolution: {integrity: sha512-t09vSN3MdfsyCHoFcTRCH/iUtG7OJ0CsjzB8cjAmKc/va/kIgeDI/TxsigdncE/4be734m0cvIYwNaV4i2XqAw==}
@@ -3032,8 +3023,6 @@ snapshots:
       webcrypto-core: 1.9.2
 
   '@polka/url@1.0.0-next.29': {}
-
-  '@sigmasd/acp-chat@0.6.2': {}
 
   '@sindresorhus/is@4.6.0': {}
 

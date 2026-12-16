@@ -90,4 +90,4 @@ for await (const line of rl) {
   if (line.trim()) await ask(line);
   if (!closed) rl.prompt();
 }
-agent.close();
+void agent.close();

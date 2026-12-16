@@ -10,11 +10,15 @@
 //   local agent (dist/app/local-agent.mjs) runs there too, over a model served on this computer (llamatop,
 //   llama-server, Ollama, LM Studio).
 //
+// The local agent also finds llamatop on the user's other computers over Tailscale (`devices`: a laptop
+// without a GPU uses the PC's runs, nothing to type); the computers that ran it are remembered in the data
+// folder's devices.json, so the model list can say "pc is off".
+//
 // A program not found: acp-chat offers its agent as not installed, and says where to get it.
 
 import { AGENTS, type AgentSpec } from "@sigmasd/acp-chat";
 import { join } from "node:path";
-import { APP_DIR } from "./place.ts";
+import { APP_DIR, dataDir } from "./place.ts";
 
 /** The adapters packed into dist/app/ (vite.config.ts), by agent. */
 const ADAPTERS: Record<string, string> = {
@@ -28,10 +32,11 @@ export function agentSpec(id: string): AgentSpec {
   const make = AGENTS[id];
   if (!make) throw new Error(`no agent "${id}" (${Object.keys(AGENTS).join(", ")})`);
   const adapter = ADAPTERS[id];
+  const devices = id === "local" ? { devices: true, seen: join(dataDir(), "devices.json") } : {};
   if (process.versions.electron && adapter) {
-    return make({ adapter: join(APP_DIR, "dist/app", adapter), node: process.execPath });
+    return make({ adapter: join(APP_DIR, "dist/app", adapter), node: process.execPath, ...devices });
   }
-  return make({ root: APP_DIR });
+  return make({ root: APP_DIR, ...devices });
 }
 
 /** The four, for the chat. */

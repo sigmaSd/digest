@@ -29,8 +29,8 @@ small adapters that let it talk to them, and runs your own program, found where 
 - **[Codex](https://github.com/openai/codex)**, the default writer (gpt-6.2-sol, effort high)
 - **[Claude Code](https://github.com/anthropics/claude-code)**
 - **[opencode](https://opencode.ai)** (free models included)
-- **a model on your computer** (llamatop, llama-server, Ollama or LM Studio), found by itself: acp-chat's
-  local agent (`--agent local`)
+- **a model on your computer** (llamatop, llama-server, Ollama or LM Studio), or llamatop on another of your
+  computers over Tailscale, found by itself: acp-chat's local agent (`--agent local`)
 
 ## Using it
 

@@ -106,7 +106,7 @@ export async function summarise(prompt: string, options: SummariseOptions): Prom
     throw options.signal?.aborted ? new Stopped() : error;
   } finally {
     options.signal?.removeEventListener("abort", stop);
-    agent.close();
+    void agent.close();
   }
 }
 
