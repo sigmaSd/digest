@@ -11,6 +11,9 @@ overrides:
   # cross-spawn before 7.1.0: a critical advisory (GHSA-ghv9-86vm-4v8m), reached through claude-agent-acp →
   # claude-agent-sdk → @modelcontextprotocol/sdk, which still ask for ^7.0. Same API; drop this once they move.
   cross-spawn@<7.1.0: ">=7.1.2"
+  # semver 7 before 7.8.6: a slow regular expression on a crafted range (moderate, GHSA-rfgr-cjwv-66j6), reached in the
+  # app through electron-updater. Drop this once electron-updater and electron-builder ask for it themselves.
+  semver@>=7.0.0 <7.8.6: "^7.8.6"
 catalog:
   # vite-plus 1.8.0 (2026-11-24) bundles Vite 8.3.8001 and Vitest 5.1.1
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
