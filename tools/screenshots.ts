@@ -14,6 +14,7 @@
 import { app, BrowserWindow, nativeTheme } from "electron";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { qrCode } from "../src/devices.ts";
 
 type Shot = {
   /** File name, without extension. */
@@ -25,22 +26,21 @@ type Shot = {
   before?: string;
 };
 
-const DAY = "2026-12-03";
+const DAY = "2026-12-08";
+// a made-up computer on a made-up tailnet: never the real address
+const ADDRESS = "http://home-pc.tail1a2b3.ts.net:8731/";
 const SHOTS: Shot[] = [
-  // the morning run under way: the sample data's daily-run.json, written just before (src/daily-run.ts)
-  { name: "0.1.3-daily-run", path: `/${DAY}/index.html#hn`, theme: "light" },
   {
-    // a newer version found: the bar as the pages draw it, with /api/update answering one (src/update.ts)
-    name: "0.1.3-update",
+    // "Open from your other devices" turned on (src/devices.ts), with /api/devices answering ADDRESS
+    name: "0.1.7-devices",
     path: `/${DAY}/index.html#hn`,
-    theme: "dark",
+    theme: "light",
     before: `{
+      const state = ${JSON.stringify({ on: true, url: ADDRESS, qr: qrCode(ADDRESS), error: null })};
       const real = window.fetch;
       window.fetch = (url, init) =>
-        String(url).includes("/api/update")
-          ? Promise.resolve(new Response(JSON.stringify({ version: "0.1.4", ready: true })))
-          : real(url, init);
-      dispatchEvent(new Event("focus"));
+        String(url).includes("/api/devices") ? Promise.resolve(new Response(JSON.stringify(state))) : real(url, init);
+      document.querySelector(".devices").click();
     }`,
   },
 ];
