@@ -13,12 +13,15 @@
 //   skill [--install]             print the skill, or install it for Claude Code, Codex and opencode
 //   --data DIR                    (before the command) the data folder, instead of src/place.ts's
 //
-// The installed app runs this through its own binary (shell/electron/main.ts): `digest show` starts no window.
+// An installed app keeps a copy of this in its data folder, which Node runs without starting the app
+// (src/command-copy.ts). `digest show`, the app's own binary, runs it too (shell/electron/main.ts): no window, but
+// Electron starts each time.
 
 import { spawn } from "node:child_process";
 import { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { keepCommand } from "../src/command-copy.ts";
 import { day, days, digest, openArchive, sql, status, thread } from "../src/archive.ts";
 import { yesterday } from "../src/pack.ts";
 import { APP_DIR, command, dataPaths } from "../src/place.ts";
@@ -125,6 +128,7 @@ try {
     }
     case "skill":
       if (args.includes("--install")) {
+        keepCommand();
         for (const path of installSkill()) console.log(`installed ${path}`);
       } else process.stdout.write(skill());
       break;

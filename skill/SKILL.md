@@ -8,13 +8,18 @@ description: Read the user's daily digest of Hacker News and r/LocalLLaMA, and t
 digest keeps Hacker News (`hn`) and r/LocalLLaMA (`localllama`) in an archive on this computer, and an AI
 writes one digest a day from it. The command below reads both; everything but `sync` only reads.
 
-Run it as `digest <command>`. If `digest` isn't on the PATH, it's the installed app's own binary:
+Run it with Node, on the copy of the command that digest keeps next to its archive:
 
-- Linux: `~/.local/share/digest-app/digest.AppImage`, or `/opt/digest/digest` from the .rpm or .deb
-- macOS: `/Applications/digest.app/Contents/MacOS/digest`
-- Windows: `%LOCALAPPDATA%\Programs\digest\digest.exe`
+- Linux: `node ~/.local/share/digest/command/cli.mjs <command>`
+- macOS: `node ~/Library/Application\ Support/digest/command/cli.mjs <command>`
+- Windows: `node "$LOCALAPPDATA/digest/command/cli.mjs" <command>` (in PowerShell, `$env:LOCALAPPDATA`)
 - From a checkout of digest's source: `node <checkout>/app/cli.ts <command>` (add `--data DIR` before the
   command if the app keeps its data elsewhere than the checkout's `data/`)
+
+It answers whether digest is open or not. If that file isn't there, ask the user to open digest once: it writes it.
+Only if Node is missing or older than 24, use the app's own binary, which gives the same answers but starts all of
+Electron for each one: `~/.local/share/digest-app/digest.AppImage <command>`, `/opt/digest/digest` (.rpm, .deb),
+`/Applications/digest.app/Contents/MacOS/digest`, or `%LOCALAPPDATA%\Programs\digest\digest.exe`.
 
 | Command | What it prints |
 |---|---|

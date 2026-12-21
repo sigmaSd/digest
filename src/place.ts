@@ -9,6 +9,9 @@
 // - command(name): one of digest's commands (sync, daily, chat-tools, cli) as its own process: `node
 //   app/<name>.ts` from the checkout, else Electron's own Node on the packed dist/app/<name>.mjs (an
 //   installed app has no other Node to count on).
+//
+// And from the copy of the command line an installed app keeps in its data folder (src/command-copy.ts), run by the
+// user's own Node: its data is the folder it's in, and its commands are beside it.
 
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -29,6 +32,9 @@ export const APP_DIR = (() => {
 /** Running from an installed package (Electron's app.asar), not the checkout. */
 export const INSTALLED = /\.asar([\\/]|$)/.test(APP_DIR);
 
+/** The command line's copy in the data folder (src/command-copy.ts): neither the checkout nor the package. */
+const COPY = !INSTALLED && !existsSync(join(APP_DIR, "src"));
+
 /** Where the data lives (see the top): installed, the system's place for an app's data. */
 export function dataDir(
   env: Record<string, string | undefined> = process.env,
@@ -36,6 +42,7 @@ export function dataDir(
   installed = INSTALLED,
 ): string {
   if (env.DIGEST_DATA) return env.DIGEST_DATA;
+  if (COPY) return dirname(APP_DIR);
   if (!installed) return join(APP_DIR, "data");
   if (platform === "win32") return join(env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "digest");
   if (platform === "darwin") return join(homedir(), "Library", "Application Support", "digest");
@@ -55,6 +62,8 @@ export function dataPaths(data = dataDir()) {
     agentWork: join(data, "agent-work"),
     /** The app's settings: "Open from your other devices" (src/devices.ts). */
     settings: join(data, "settings.json"),
+    /** The command line's copy (src/command-copy.ts): cli.mjs, for the user's own Node. */
+    command: join(data, "command"),
   };
 }
 
@@ -72,5 +81,6 @@ export function command(name: "sync" | "daily" | "chat-tools" | "cli", args: str
       env: { ELECTRON_RUN_AS_NODE: "1" },
     };
   }
-  return { command: process.execPath, args: [join(APP_DIR, "app", `${name}.ts`), ...args], env: {} };
+  const file = COPY ? join(APP_DIR, `${name}.mjs`) : join(APP_DIR, "app", `${name}.ts`);
+  return { command: process.execPath, args: [file, ...args], env: {} };
 }

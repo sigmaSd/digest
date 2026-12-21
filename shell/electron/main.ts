@@ -8,6 +8,7 @@
 //   --no-window  start without the window (testing, screenshots; stop it with Ctrl+C)
 //   <command>    one of the command line's (src/place.ts CLI_COMMANDS: `digest show`, `digest thread hn/…`):
 //                runs app/cli.ts on Electron's own Node instead, prints its answer and exits, no window
+//                (slow, a whole Electron: with Node installed, src/command-copy.ts's copy is the way)
 // DIGEST_DATA moves the data (the archive, the digests, the chats: src/place.ts); DIGEST_USERDATA moves
 // Electron's own files (the window's place, journal.log). Tests and screenshots set both.
 
@@ -17,6 +18,7 @@ import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { startDigest } from "../../src/app-server.ts";
+import { keepCommand } from "../../src/command-copy.ts";
 import { APP_DIR, CLI_COMMANDS, command, dataDir } from "../../src/place.ts";
 import { appMenu } from "./menu.ts";
 import { DOWNLOADS, installNow, watchUpdates } from "./updates.ts";
@@ -102,6 +104,7 @@ async function main() {
     httpOnly: true,
     sameSite: "strict",
   });
+  keepCommand(); // `digest show` and the skill, without starting the app
   console.log(`digest ${app.getVersion()}: data in ${dataDir()}`);
   const devices = server.devices();
   if (devices.on) console.log(`From your other devices: ${devices.url ?? `not yet (${devices.error})`}`);

@@ -1,16 +1,18 @@
 // Install the built app for the current user, on Linux (`vp run install-app` builds the AppImage, then runs
 // this):
 //   ~/.local/share/digest-app/digest.AppImage           the app (it updates itself in place)
-//   ~/.local/bin/digest                                symlink to it
+//   ~/.local/bin/digest                                starts it; its commands (`digest show`) run on Node if it's
+//                                                      there, without the app (src/command-copy.ts)
 //   ~/.local/share/applications/digest.desktop         the menu entry (its windows belong to it)
 //   ~/.local/share/icons/hicolor/scalable/apps/digest.svg
 // The app's own files are elsewhere (data: ~/.local/share/digest, src/place.ts; the window's place:
 // ~/.config/digest) and are not touched.
 
 import { spawn } from "node:child_process";
-import { chmod, copyFile, mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CLI_COMMANDS } from "../src/place.ts";
 
 /** Does this program run? (false when it is missing) */
 const works = (cmd: string, args: string[]) =>
@@ -43,7 +45,24 @@ await chmod(appImage, 0o755);
 
 await mkdir(`${home}/.local/bin`, { recursive: true });
 await rm(bin).catch(() => {}); // the previous symlink, or the checkout's launcher (dev-launch.sh below)
-await symlink(appImage, bin);
+await writeFile(
+  bin,
+  `#!/bin/sh
+# Written by digest's tools/install.ts. A command (digest show, digest status…) runs on Node, from the copy digest
+# keeps in its data folder; anything else, or without Node 24, is the app's.
+cli="\${DIGEST_DATA:-\${XDG_DATA_HOME:-$HOME/.local/share}/digest}/command/cli.mjs"
+command="$1"
+[ "$command" = --data ] && command="$3"
+case "$command" in
+  ${CLI_COMMANDS.join("|")})
+    if [ -f "$cli" ] && node -e 'process.exit(parseInt(process.versions.node) >= 24 ? 0 : 1)' 2>/dev/null; then
+      exec node "$cli" "$@"
+    fi ;;
+esac
+exec "${appImage}" "$@"
+`,
+  { mode: 0o755 },
+);
 
 await mkdir(iconDir, { recursive: true });
 await copyFile(fileURLToPath(new URL("../app/icon.svg", import.meta.url)), `${iconDir}/digest.svg`);

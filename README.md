@@ -176,8 +176,8 @@ nothing runs in the background.
 digest skill --install        # into ~/.agents/skills/digest, linked from ~/.claude/skills/digest
 ```
 
-It's a plain skill, [skill/SKILL.md](skill/SKILL.md), the same on every computer: it runs `digest`, and
-says where the installed app is when `digest` isn't on the PATH. Copy it wherever you keep your skills instead,
+It's a plain skill, [skill/SKILL.md](skill/SKILL.md), the same on every computer: it runs digest's commands with
+Node, without starting the app, and says what to do without Node. Copy it wherever you keep your skills instead,
 if you prefer.
 
 Then ask your agent "what was in yesterday's digest?" or "what did HN make of the Nano Banana 3 launch?".
@@ -193,8 +193,10 @@ digest status                 # how fresh the archive is
 digest sync                   # bring it up to date (no AI)
 ```
 
-The installed app runs these through its own binary, with no window (the AppImage, or `digest` from the
-.rpm/.deb). From the source, `node app/cli.ts <command>` (`pnpm cli`). Everything but `sync` opens the
+The installed app keeps a copy of these commands in its data folder, for Node 24 or newer to run without starting the
+app: `node ~/.local/share/digest/command/cli.mjs <command>` on Linux, which is what `digest <command>` does after
+`vp run install-app`. The app's own binary answers them too, starting Electron each time. From the source,
+`node app/cli.ts <command>` (`pnpm cli`). Everything but `sync` opens the
 archive read-only, through the same readers as the chat's tools ([src/archive.ts](src/archive.ts)).
 
 Unlike the chat, your agent outside the app keeps its own shell and files while it reads posts and comments

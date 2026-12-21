@@ -17,6 +17,7 @@ import { fullDays, listDays, partialDays } from "../src/days.ts";
 import { openDb } from "../src/db.ts";
 import type { Job } from "../src/jobs.ts";
 import { makeDay } from "../src/make-day.ts";
+import { keepCommand } from "../src/command-copy.ts";
 import { APP_DIR, dataPaths } from "../src/place.ts";
 import { runSync, syncDetail, type SyncProgress } from "../src/run-sync.ts";
 import { SYNC } from "../src/site.ts";
@@ -56,6 +57,8 @@ for (let index = 0; index < argv.length; index++) {
 const { agent, model, effort } = writer(asked);
 const started = Date.now();
 // the jobs as the app's server has them (src/jobs.ts), written as they move, a few times a second at most
+keepCommand(); // this version's, when the app itself is seldom opened
+
 const file = runFile(options.db);
 const run: DailyRun = { pid: process.pid, started, at: started, jobs: [] };
 let saved = 0;
